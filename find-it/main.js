@@ -14,6 +14,7 @@ import {
 } from './logic.js';
 import { buildRoom, makePencil } from './scene.js';
 import { createSfx } from './sound.js';
+import { createView, pickQuality } from './render.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -34,29 +35,29 @@ if (!supportsWebGL()) {
   throw new Error('no webgl');
 }
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-stage.appendChild(renderer.domElement);
-
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#fff8ec');
-const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 30);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 30);
 camera.rotation.order = 'YXZ';
+const gfx = createView(stage, scene, camera, pickQuality(location.search));
+const renderer = gfx.renderer;
 
 const FOV_MIN = 22;
 const FOV_MAX = 70;
 const PITCH_MIN = -1.25;
 const PITCH_MAX = 0.7;
-const view = { yaw: 0, pitch: 0, fov: 60 };
+const view = { yaw: 0, pitch: 0, fov: 50 };
+const LENS_SHIFT = 0.16;
 
 function resize() {
   const w = stage.clientWidth;
   const h = stage.clientHeight;
-  renderer.setSize(w, h, false);
+  gfx.setSize(w, h);
   camera.aspect = w / h;
   // 竖屏时把横向视野放宽一点，不然只能看到一小条
   camera.fov = w < h ? Math.min(FOV_MAX + 10, view.fov * 1.25) : view.fov;
+  // 镜头平移：画面往下移，平视也能看到地上的东西，墙角和柜子的竖线不会歪
+  camera.setViewOffset(w, h, 0, h * LENS_SHIFT, w, h);
   camera.updateProjectionMatrix();
   dirty = true;
 }
@@ -129,12 +130,10 @@ const fixedSeed = params.has('seed') ? Number(params.get('seed')) : null;
 function disposeRoom() {
   if (!room) return;
   scene.remove(room.group);
+  // 材质和贴图在 materials.js 里缓存，两个房间共用，这里只释放几何体
   room.group.traverse((o) => {
     if (o.geometry) o.geometry.dispose();
-    if (o.material && o.material.map) {
-      o.material.map.dispose();
-      o.material.dispose();
-    }
+    if (o.material && o.material.envMap) o.material.envMap.dispose();
   });
   room = null;
 }
@@ -155,18 +154,20 @@ function newRound(key, seed) {
   roomKey = key;
   room = buildRoom(key);
   scene.add(room.group);
+  gfx.setupRoom(room);
   const rng = mulberry32(seed ?? (Math.random() * 2 ** 32) >>> 0);
   round = createRound(room.spots, rng);
   // ?all=1 在每个藏点都放一支，检查藏点用
   const show = params.get('all') === '1' ? room.spots : round.hidden;
   room.pencils = show.map(placePencil);
+  gfx.bakeMirrors(room);
   piles = new Map();
   hints = 0;
   busy = false;
   startAt = performance.now();
   view.yaw = room.camera.yaw;
   view.pitch = room.camera.pitch;
-  view.fov = 60;
+  view.fov = 50;
   camera.position.set(...room.camera.pos);
   applyView();
   for (const b of document.querySelectorAll('[data-room]')) b.setAttribute('aria-pressed', String(b.dataset.room === key));
@@ -323,7 +324,7 @@ function foundPencil(p, spotId) {
   toast(res.done ? '两支铅笔都找到啦！' : `在${where}里找到 1 支铅笔！还有 1 支`);
   // 铅笔飞到眼前转一圈再消失
   scene.attach(p);
-  const front = camera.localToWorld(new THREE.Vector3(0, -0.02, -0.45));
+  const front = camera.localToWorld(new THREE.Vector3(0, -0.11, -0.45));
   const q = camera.quaternion.clone().multiply(tmpQ.setFromEuler(new THREE.Euler(0, 0, 0.3)));
   tween(p, { pos: front, quat: q, scale: new THREE.Vector3(1.2, 1.2, 1.2) }, 0.6, () => {
     const base = p.quaternion.clone();
@@ -381,7 +382,9 @@ function hint() {
   const c = new THREE.Box3().setFromObject(f).getCenter(new THREE.Vector3());
   const d = c.sub(camera.position);
   const yaw = view.yaw + shortestAngle(view.yaw, Math.atan2(-d.x, -d.z));
-  const pitch = clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), PITCH_MIN, PITCH_MAX);
+  // 有镜头平移时，画面中心比相机朝向低一点，补回这个角度让家具落在画面中间
+  const shift = Math.atan(2 * LENS_SHIFT * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  const pitch = clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)) + shift, PITCH_MIN, PITCH_MAX);
   const y0 = view.yaw;
   const p0 = view.pitch;
   effect(0.6, (k) => {
@@ -496,7 +499,7 @@ function frame(now) {
   last = now;
   stepAnimations(dt);
   if (dirty) {
-    renderer.render(scene, camera);
+    gfx.render();
     dirty = false;
   }
   requestAnimationFrame(frame);
@@ -515,12 +518,15 @@ window.__findit = {
   get round() {
     return round;
   },
+  get animating() {
+    return tweens.size + effects.length;
+  },
   view,
   applyView,
   act,
   pick,
   newRound,
   render() {
-    renderer.render(scene, camera);
+    gfx.render();
   },
 };
