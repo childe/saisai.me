@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>找一找 - SaiSai.me</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="btn home" href="../index.html" aria-label="回到首页">🏠</a>
+    <h1>🔍 找一找</h1>
+    <div class="rooms" role="group" aria-label="选房间">
+      <button class="btn" data-room="bedroom" aria-pressed="true">🛏️ 卧室</button>
+      <button class="btn" data-room="bathroom" aria-pressed="false">🛁 卫生间</button>
+    </div>
+    <span class="spacer"></span>
+    <div class="found" aria-live="polite">
+      <svg class="found-pencil" viewBox="0 0 48 12" aria-hidden="true"><rect x="0" y="2" width="6" height="8" rx="2" class="eraser"/><rect x="6" y="2" width="3" height="8" class="ferrule"/><rect x="9" y="2" width="30" height="8" class="body"/><polygon points="39,2 48,6 39,10" class="tip"/></svg>
+      <svg class="found-pencil" viewBox="0 0 48 12" aria-hidden="true"><rect x="0" y="2" width="6" height="8" rx="2" class="eraser"/><rect x="6" y="2" width="3" height="8" class="ferrule"/><rect x="9" y="2" width="30" height="8" class="body"/><polygon points="39,2 48,6 39,10" class="tip"/></svg>
+      <span id="found-count">0 / 2</span>
+    </div>
+    <button class="btn" id="hint">💡 提示</button>
+    <button class="btn" id="again">🔄 换一局</button>
+  </header>
+
+  <main id="stage"></main>
+
+  <div class="zoom">
+    <button class="btn" id="zoom-in" aria-label="拉近">＋</button>
+    <button class="btn" id="zoom-out" aria-label="拉远">－</button>
+  </div>
+  <div id="toast" role="status"></div>
+
+  <div id="intro" class="overlay">
+    <div class="card">
+      <h2>房间里藏了 2 支铅笔</h2>
+      <ul>
+        <li>按住拖动，转头看四周</li>
+        <li>点柜门、抽屉、盖子，打开看看</li>
+        <li>点衣服、毛巾、书，把它拿出来</li>
+        <li>看到铅笔，点一下就算找到</li>
+      </ul>
+      <button class="btn big" id="start">开始找</button>
+    </div>
+  </div>
+
+  <div id="win" class="overlay" hidden>
+    <div class="card">
+      <h2>🎉 两支铅笔都找到啦！</h2>
+      <p id="win-time"></p>
+      <p id="win-best" hidden></p>
+      <div class="row">
+        <button class="btn big" id="win-again">再藏一次</button>
+        <button class="btn big" id="win-next">换个房间</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="no-webgl" class="overlay" hidden>
+    <div class="card"><h2>这个浏览器不支持 3D 画面</h2><p>换一个新一点的浏览器试试。</p></div>
+  </div>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>
