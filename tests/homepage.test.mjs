@@ -52,6 +52,7 @@ const EXPECTED = [
   ['maze3d',   'maze-3d/index.html',               '3D 迷宫'],
   ['circuit',  'circuit/index.html',              '电路实验室'],
   ['sudoku',   'sudoku/index.html',               '数独'],
+  ['findit',   'find-it/index.html',              '找一找'],
   ['ddz',      'https://ddz.ohmycat.me',          '斗地主'],
 ];
 
@@ -65,9 +66,9 @@ test('lang and title', () => {
   assert.match(html, /<h1[^>]*>[\s\S]*赛赛的工具箱[\s\S]*<\/h1>/);
 });
 
-test('ten cards in order with fixed links and titles', () => {
+test('eleven cards in order with fixed links and titles', () => {
   const c = cards();
-  assert.equal(c.length, 10);
+  assert.equal(c.length, 11);
   assert.deepEqual(c.map(x => [x.tool, x.href, x.title]), EXPECTED);
 });
 
@@ -76,6 +77,7 @@ test('cards have the agreed descriptions', () => {
     '声母 韵母 四声调', '一年级上册', '一元一次方程求解',
     '描点 连成线', '从起点走到终点', '按住蓄力 跳过去',
     '立体迷宫 走出去', '连电线 点亮小灯', '学技巧 练推理',
+    '打开柜子 找铅笔',
     '三人出牌 抢地主',
   ]);
 });
@@ -87,7 +89,7 @@ test('every card has an aria-hidden svg', () => {
 test('no folder/file icons or english dir names in visible text', () => {
   assert.doesNotMatch(html, /📁|📄/);
   const t = visibleText();
-  for (const n of ['x-y-line','maze-gen','jump-game','solve-equation','english-audio','pinyin','tiao-yi-tiao','maze-3d'])
+  for (const n of ['x-y-line','maze-gen','jump-game','solve-equation','english-audio','pinyin','tiao-yi-tiao','maze-3d','find-it'])
     assert.ok(!t.includes(n), n);
 });
 
