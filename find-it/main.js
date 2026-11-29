@@ -123,6 +123,7 @@ let startAt = 0;
 let hints = 0;
 let piles = new Map();
 let busy = false;
+let useless = 0;
 
 const params = new URLSearchParams(location.search);
 const fixedSeed = params.has('seed') ? Number(params.get('seed')) : null;
@@ -154,6 +155,7 @@ function newRound(key, seed) {
   roomKey = key;
   room = buildRoom(key);
   scene.add(room.group);
+  sfx.setRoom(key);
   gfx.setupRoom(room);
   const rng = mulberry32(seed ?? (Math.random() * 2 ** 32) >>> 0);
   round = createRound(room.spots, rng);
@@ -228,34 +230,47 @@ function nameOf(obj) {
 const tmpQ = new THREE.Quaternion();
 const box3 = new THREE.Box3();
 
-// 拿出来的东西在家具前面的地上排开：4 列 3 排，满了往上叠
-const PILE_COLS = 4;
-const PILE_ROWS = 3;
+// 拿出来的东西放在家具前面的地上：在半米内随机找空地，朝向随机，落在下面真实的表面上（地板、地毯或别的东西），不压住铅笔
+const down = new THREE.Raycaster();
+const DOWN = new THREE.Vector3(0, -1, 0);
+function topAt(x, z, skip) {
+  down.set(new THREE.Vector3(x, 2.5, z), DOWN);
+  for (const h of down.intersectObject(room.group, true)) {
+    if (h.object.userData.hitProxy || ancestorWith(h.object, (o) => o === skip)) continue;
+    return h;
+  }
+  return null;
+}
+function surfaceUnder(obj) {
+  const p = obj.getWorldPosition(new THREE.Vector3());
+  const h = topAt(p.x, p.z, obj);
+  return h ? h.object.material.userData.kind : null;
+}
 function pileTarget(obj, anchorObj, lay) {
   let anchor;
   let key;
-  if (anchorObj.userData.pileAt) {
+  let fy = 0;
+  if (!anchorObj) {
+    anchor = obj.getWorldPosition(new THREE.Vector3());
+    anchor.y = 0;
+    const toCenter = new THREE.Vector3(-anchor.x, 0, -anchor.z);
+    if (toCenter.length() > 0.5) anchor.add(toCenter.setLength(0.4));
+    key = `floor:${Math.round(anchor.x * 1.5)},${Math.round(anchor.z * 1.5)}`;
+  } else if (anchorObj.userData.pileAt) {
     anchor = anchorObj.userData.pileAt.clone();
     key = anchorObj.uuid;
   } else {
     anchor = anchorObj.localToWorld(anchorObj.userData.pile.clone());
     key = anchorObj.userData.furniture;
+    fy = anchorObj.rotation.y;
   }
   room.group.worldToLocal(anchor);
-  if (!piles.has(key)) piles.set(key, { n: 0, heights: new Array(PILE_COLS * PILE_ROWS).fill(0) });
-  const pile = piles.get(key);
-  const i = pile.n++;
-  const slot = i % pile.heights.length;
-  const col = (slot % PILE_COLS) - (PILE_COLS - 1) / 2;
-  const row = Math.floor(slot / PILE_COLS);
-  const fy = anchorObj.userData.furniture ? anchorObj.rotation.y : 0;
-  const right = new THREE.Vector3(Math.cos(fy), 0, -Math.sin(fy));
-  const fwd = new THREE.Vector3(Math.sin(fy), 0, Math.cos(fy));
-  const pos = anchor.add(right.multiplyScalar(col * 0.3)).add(fwd.multiplyScalar(row * 0.3));
-  const ry = fy + ((i * 47) % 9) * 0.07 - 0.3;
+  if (!piles.has(key)) piles.set(key, []);
+  const placed = piles.get(key);
+  const ry = Math.random() * Math.PI * 2;
   const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0));
   q.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(lay[0], 0, lay[1])));
-  // 放平后量一下高度，叠在这一格已有的东西上面。obj 已经挂在 room.group 下
+  // 放平后量一下大小。obj 已经挂在 room.group 下
   const saveQ = obj.quaternion.clone();
   const saveP = obj.position.clone();
   obj.quaternion.copy(q);
@@ -265,9 +280,32 @@ function pileTarget(obj, anchorObj, lay) {
   obj.quaternion.copy(saveQ);
   obj.position.copy(saveP);
   obj.updateMatrixWorld(true);
-  pos.y = pile.heights[slot] - box3.min.y;
-  pile.heights[slot] += box3.max.y - box3.min.y;
-  return { pos, quat: q };
+  const hx = (box3.max.x - box3.min.x) / 2;
+  const hz = (box3.max.z - box3.min.z) / 2;
+  const rad = Math.max(hx, hz);
+  const pencils = room.pencils.filter((p) => p.userData.act && p.parent).map((p) => p.getWorldPosition(new THREE.Vector3()));
+  const floorY = room.floorAt ? room.floorAt(anchor.x, anchor.z) : 0;
+  let best = null;
+  for (let tries = 0; tries < 40 && !best; tries++) {
+    const a = fy + (Math.random() - 0.5) * Math.PI * 1.1;
+    const r = 0.08 + Math.random() * (tries < 25 ? 0.45 : 0.7);
+    const x = anchor.x + Math.sin(a) * r;
+    const z = anchor.z + Math.cos(a) * r;
+    if (Math.abs(x) > 2.9 || Math.abs(z) > 2.4) continue;
+    if (pencils.some((p) => Math.hypot(p.x - x, p.z - z) < rad + 0.18)) continue;
+    if (tries < 30 && placed.some(([px, pz, pr]) => Math.hypot(px - x, pz - z) < (pr + rad) * 0.8)) continue;
+    // 脚下五个点取最高的表面，最多叠到离地 25cm
+    let top = -1;
+    for (const [dx, dz] of [[0, 0], [hx, hz], [-hx, hz], [hx, -hz], [-hx, -hz]]) {
+      const h = topAt(x + dx * 0.8, z + dz * 0.8, obj);
+      if (h) top = Math.max(top, h.point.y);
+    }
+    if (top < 0 || top - floorY > 0.25) continue;
+    best = new THREE.Vector3(x, top - box3.min.y + 0.002, z);
+  }
+  best ??= new THREE.Vector3(anchor.x, floorY - box3.min.y, anchor.z);
+  placed.push([best.x, best.z, rad]);
+  return { pos: best, quat: q };
 }
 
 function setOpen(obj, open) {
@@ -277,11 +315,60 @@ function setOpen(obj, open) {
   const [mx, my, mz] = open ? a.move : [0, 0, 0];
   const [rx, ry, rz] = open ? a.rot : [0, 0, 0];
   const s = open ? a.scale : [1, 1, 1];
-  tween(obj, {
-    pos: b.pos.clone().add(new THREE.Vector3(mx, my, mz)),
-    quat: b.quat.clone().multiply(tmpQ.setFromEuler(new THREE.Euler(rx, ry, rz))),
-    scale: b.scale.clone().multiply(new THREE.Vector3(...s)),
+  if (a.morph) {
+    const inf = a.morph.morphTargetInfluences;
+    const from = inf[0];
+    const to = open ? 1 : 0;
+    effect(a.dur, (k) => {
+      inf[0] = from + (to - from) * ease(k);
+    });
+    // 叠上来的被子会盖住上面的东西，把它们抬起来
+    for (const o of a.ride) {
+      if (o.userData.taken || !o.parent) continue;
+      o.userData.rideY ??= o.position.y;
+      tween(o, { pos: o.position.clone().setY(o.userData.rideY + (open ? 0.05 : 0)) }, a.dur);
+    }
+    return;
+  }
+  tween(
+    obj,
+    {
+      pos: b.pos.clone().add(new THREE.Vector3(mx, my, mz)),
+      quat: b.quat.clone().multiply(tmpQ.setFromEuler(new THREE.Euler(rx, ry, rz))),
+      scale: b.scale.clone().multiply(new THREE.Vector3(...s)),
+    },
+    a.dur,
+  );
+}
+
+// 声音的左右和远近：物体在相机左边就偏左声道，越远越小声
+const tmpV = new THREE.Vector3();
+function where(obj) {
+  obj.getWorldPosition(tmpV);
+  camera.worldToLocal(tmpV);
+  const d = Math.max(0.3, tmpV.length());
+  return { pan: clamp((tmpV.x / d) * 1.3, -0.85, 0.85), gain: clamp(1.7 / d, 0.4, 1.3) };
+}
+
+// 拿起和落地的声音按材质：没指定时看这件东西最大的那块是什么材质
+const KIND_SOUND = {
+  fabric: 'cloth', terry: 'terry', rug: 'cloth', paper: 'paper', wicker: 'box',
+  wood: 'wood', paint: 'wood', plastic: 'plastic', rubber: 'rubber', matte: 'plastic',
+  ceramic: 'ceramic', glass: 'glass', water: 'glass', chrome: 'metal', brass: 'metal', brushed: 'metal',
+};
+function materialOf(obj) {
+  let best = null;
+  let size = 0;
+  obj.traverse((o) => {
+    if (!o.isMesh || !o.visible || o.userData.contact) return;
+    if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+    const r = o.geometry.boundingSphere.radius * Math.max(o.scale.x, o.scale.y, o.scale.z);
+    if (r > size) {
+      size = r;
+      best = o.material.userData.kind;
+    }
   });
+  return KIND_SOUND[best] || 'plastic';
 }
 
 function act(obj) {
@@ -294,21 +381,74 @@ function act(obj) {
       }
     }
     setOpen(obj, !a.open);
-    sfx.play(a.open ? a.sound : 'close');
+    sfx.play(a.sound, { open: a.open, ...where(obj) });
   } else if (a.type === 'take') {
     const anchor = ancestorWith(obj, (o) => o.userData.pileAt || o.userData.furniture);
+    const guess = materialOf(obj);
+    const mat = a.mat === 'cloth' && guess === 'terry' ? 'terry' : a.mat || guess;
+    const size = box3.setFromObject(obj).getSize(tmpV).length() / 2;
+    const at = where(obj);
+    obj.traverse((o) => {
+      if (o.userData.contact) o.visible = false;
+    });
     room.group.attach(obj);
     const target = pileTarget(obj, anchor, a.lay);
     obj.userData.taken = true;
     obj.userData.act = null;
     const lift = obj.position.clone();
     lift.y += 0.25;
-    tween(obj, { pos: lift }, 0.18, () => tween(obj, target, 0.4));
-    sfx.play('take');
+    // 空中的小动作：布抖一抖，纸和书扇一下
+    if (mat === 'cloth' || mat === 'terry' || mat === 'paper') {
+      const s0 = obj.scale.clone();
+      effect(0.55, (k) => {
+        const w = Math.sin(k * Math.PI * (mat === 'paper' ? 4 : 3)) * (1 - k) * (mat === 'paper' ? 0.12 : 0.18);
+        obj.scale.set(s0.x * (1 + w), s0.y * (1 - w * 0.6), s0.z * (1 - w * 0.3));
+        if (k >= 1) obj.scale.copy(s0);
+      });
+    }
+    tween(obj, { pos: lift }, 0.18, () =>
+      tween(obj, target, 0.4, () => {
+        // 每件东西一个固定的音高偏移，同类东西各有各的声音；橡胶球的弹跳时间和动画共用
+        obj.userData.seedPitch ??= 0.85 + Math.random() * 0.3;
+        // 弹跳时间由这里统一定，动画和声音用同一组
+        let bounces = null;
+        if (mat === 'rubber') bounces = [0.2, 0.4];
+        else if (mat !== 'cloth' && mat !== 'terry' && mat !== 'paper' && mat !== 'box') {
+          bounces = [];
+          let d = 0.05 + Math.random() * 0.06;
+          let at = 0;
+          for (let i = 0, n = 2 + Math.floor(Math.random() * 2); i < n; i++) {
+            at += d;
+            bounces.push(at);
+            d *= 0.55 + Math.random() * 0.15;
+          }
+        }
+        settle(obj, mat, bounces);
+        sfx.play('land', { mat, size, surface: surfaceUnder(obj), seedPitch: obj.userData.seedPitch, bounces, rolls: ROLLS.has(mat) && size < 0.12, ...where(obj) });
+      }),
+    );
+    sfx.play('take', { mat, size, ...at });
+    // 拿了好几样都没找到，提醒一下铅笔常藏的地方
+    useless++;
+    if (useless === 6 || useless === 14) toast('铅笔常藏在抽屉、柜子、盖子里，或者衣服、毛巾下面哦', 2800);
   } else if (a.type === 'decoy') {
-    toast(a.text);
-    sfx.play('nope');
-    wiggle(obj, 0.12);
+    let line = a.text;
+    if (Array.isArray(a.text)) {
+      // 同一个东西连点，不重复上一句
+      const pool = a.text.filter((t) => t !== a.last);
+      line = pool[Math.floor(Math.random() * pool.length)];
+      a.last = line;
+    }
+    toast(line);
+    sfx.play(a.sound, where(obj));
+    if (SHAKE.has(a.sound)) shakeIt(obj);
+    else if (a.sound === 'tick') rollIt(obj);
+    else wiggle(obj, 0.12);
+  } else if (a.type === 'use') {
+    a.on = !a.on;
+    if (a.run) a.run(a.on, { effect, wiggle, toast, obj });
+    sfx.play(a.sound, { on: a.on, ...where(obj) });
+    dirty = true;
   } else if (a.type === 'pencil') {
     foundPencil(obj, a.spotId);
   }
@@ -317,11 +457,13 @@ function act(obj) {
 function foundPencil(p, spotId) {
   const res = round.find(spotId);
   if (!res.added) return;
+  useless = 0;
   p.userData.act = null;
-  sfx.play('found');
+  sfx.play('found', where(p));
   updateFound();
-  const where = nameOf(p);
-  toast(res.done ? '两支铅笔都找到啦！' : `在${where}里找到 1 支铅笔！还有 1 支`);
+  const f = furnitureOf(p);
+  const place = f ? f.userData.at || `${f.userData.name}里` : '这里';
+  toast(res.done ? '两支铅笔都找到啦！' : `在${place}找到 1 支铅笔！还有 1 支`);
   // 铅笔飞到眼前转一圈再消失
   scene.attach(p);
   const front = camera.localToWorld(new THREE.Vector3(0, -0.11, -0.45));
@@ -337,6 +479,79 @@ function foundPencil(p, spotId) {
     });
   });
   if (res.done) busy = true;
+}
+
+// 罐子、笔筒、水晶球：左右平移 ±3cm、倾斜 ±15°，来回两次，和声音里两下摇晃对齐
+const SHAKE = new Set(['coins', 'crayons', 'marbles', 'snowglobe', 'rattle', 'glassrattle']);
+function shakeIt(obj) {
+  const p0 = obj.position.clone();
+  const rz = obj.rotation.z;
+  effect(0.42, (k) => {
+    const w = Math.sin(k * Math.PI * 4) * (1 - k * 0.4);
+    obj.position.x = p0.x + w * 0.03;
+    obj.rotation.z = rz + w * 0.26;
+    if (k >= 1) {
+      obj.position.copy(p0);
+      obj.rotation.z = rz;
+    }
+  });
+}
+// 蜡笔：横着滚 12cm
+function rollIt(obj) {
+  const dir = new THREE.Vector3(0, 0, 1).applyQuaternion(obj.quaternion);
+  dir.y = 0;
+  dir.normalize();
+  const p0 = obj.position.clone();
+  const r0 = obj.rotation.x;
+  const sign = Math.random() < 0.5 ? -1 : 1;
+  sfx.play('roll', where(obj), 0.02);
+  effect(0.35, (k) => {
+    const d = (1 - (1 - k) ** 2) * 0.12 * sign;
+    obj.position.copy(p0).addScaledVector(dir, d);
+    obj.rotation.x = r0 + d / 0.0085;
+  });
+}
+
+const ROLLS = new Set(['ceramic', 'glass', 'plastic']);
+
+// 落地的样子按材质分：布塌下去、球弹两下、硬东西晃一晃、纸往前滑一点
+function settle(obj, mat, bounces) {
+  const base = obj.scale.clone();
+  const p0 = obj.position.clone();
+  const q0 = obj.quaternion.clone();
+  const axis = new THREE.Vector3(1, 0, 0);
+  if (mat === 'cloth' || mat === 'terry') {
+    effect(0.45, (k) => {
+      const s = Math.sin(k * Math.PI) * 0.18 * (1 - k * 0.5);
+      obj.scale.set(base.x * (1 + s * 0.4), base.y * (1 - s), base.z * (1 + s * 0.4));
+    });
+  } else if (mat === 'rubber') {
+    effect(0.6, (k) => {
+      obj.position.y = p0.y + Math.abs(Math.sin(k * Math.PI * 3)) * 0.08 * (1 - k) ** 2;
+    });
+  } else if (mat === 'paper') {
+    const slide = new THREE.Vector3((Math.random() - 0.5) * 0.08, 0, (Math.random() - 0.5) * 0.08);
+    effect(0.3, (k) => {
+      obj.position.copy(p0).addScaledVector(slide, 1 - (1 - k) ** 2);
+    });
+  } else {
+    // 硬东西：按 bounces 的时间点小跳几下（高度 = g·间隔²/8），每次落下带一点晃
+    const times = [0, ...(bounces || [])];
+    const end = times[times.length - 1] + 0.15;
+    effect(end, (k) => {
+      const t = k * end;
+      let y = 0;
+      for (let i = 0; i < times.length - 1; i++) {
+        if (t >= times[i] && t < times[i + 1]) {
+          const gap = times[i + 1] - times[i];
+          const u = (t - times[i]) / gap;
+          y = 4 * ((9.8 * gap * gap) / 8) * u * (1 - u) * 0.6;
+        }
+      }
+      obj.position.y = p0.y + y;
+      obj.quaternion.copy(q0).multiply(tmpQ.setFromAxisAngle(axis, Math.sin(t * 40) * 0.08 * (1 - k)));
+    });
+  }
 }
 
 function wiggle(obj, amp = 0.05) {

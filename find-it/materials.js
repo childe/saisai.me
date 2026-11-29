@@ -279,8 +279,8 @@ function texSet(name, metersPerTile) {
 const KINDS = {
   paint: { tex: 'paint', tile: 0.4, roughness: 0.55, clearcoat: 0.3, clearcoatRoughness: 0.35, normalScale: 0.12 },
   wood: { tex: 'grain', tile: 0.9, roughness: 0.6, clearcoat: 0.25, clearcoatRoughness: 0.35, normalScale: 0.1 },
-  floor: { tex: 'planks', tile: 2.4, roughness: 0.55, clearcoat: 0.35, clearcoatRoughness: 0.3, normalScale: 0.3 },
-  fabric: { tex: 'fabric', tile: 0.12, roughness: 1, sheen: 0.6, sheenRoughness: 0.6, normalScale: 0.6 },
+  floor: { tex: 'planks', tile: 2.4, roughness: 0.68, clearcoat: 0.12, clearcoatRoughness: 0.45, normalScale: 0.2 },
+  fabric: { tex: 'fabric', tile: 0.12, roughness: 1, sheen: 0.25, sheenRoughness: 0.8, normalScale: 0.5 },
   terry: { tex: 'terry', tile: 0.2, roughness: 1, sheen: 0.8, sheenRoughness: 0.8, normalScale: 0.5 },
   rug: { tex: 'rug', tile: 0.3, roughness: 1, sheen: 1, sheenRoughness: 0.9 },
   wall: { tex: 'wall', tile: 1.2, roughness: 0.9, normalScale: 0.05 },
@@ -323,6 +323,7 @@ export function M(kind, color = '#ffffff', extra) {
   }
   const m = new THREE.MeshPhysicalMaterial(opts);
   if (kind === 'glass' || kind === 'water') m.side = THREE.DoubleSide;
+  m.userData.kind = kind;
   matCache.set(key, m);
   return m;
 }

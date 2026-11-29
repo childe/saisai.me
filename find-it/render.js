@@ -16,6 +16,38 @@ export function pickQuality(search) {
   return coarse && Math.min(screen.width, screen.height) < 900 ? 'low' : 'high';
 }
 
+// FXAA：最后一步抗锯齿，压住布料轮廓和 AO 边缘的锯齿
+const FxaaShader = {
+  uniforms: { tDiffuse: { value: null }, resolution: { value: new THREE.Vector2(1, 1) } },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform vec2 resolution;
+    varying vec2 vUv;
+    void main() {
+      vec2 px = 1.0 / resolution;
+      vec3 L = vec3(0.299, 0.587, 0.114);
+      vec3 cM = texture2D(tDiffuse, vUv).rgb;
+      float lNW = dot(texture2D(tDiffuse, vUv + vec2(-1.0, -1.0) * px).rgb, L);
+      float lNE = dot(texture2D(tDiffuse, vUv + vec2(1.0, -1.0) * px).rgb, L);
+      float lSW = dot(texture2D(tDiffuse, vUv + vec2(-1.0, 1.0) * px).rgb, L);
+      float lSE = dot(texture2D(tDiffuse, vUv + vec2(1.0, 1.0) * px).rgb, L);
+      float lM = dot(cM, L);
+      float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+      float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+      vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+      float red = max((lNW + lNE + lSW + lSE) * 0.03125, 1.0 / 128.0);
+      float rcp = 1.0 / (min(abs(dir.x), abs(dir.y)) + red);
+      dir = clamp(dir * rcp, -8.0, 8.0) * px;
+      vec3 a = 0.5 * (texture2D(tDiffuse, vUv + dir * (1.0 / 3.0 - 0.5)).rgb + texture2D(tDiffuse, vUv + dir * (2.0 / 3.0 - 0.5)).rgb);
+      vec3 b = a * 0.5 + 0.25 * (texture2D(tDiffuse, vUv - dir * 0.5).rgb + texture2D(tDiffuse, vUv + dir * 0.5).rgb);
+      float lB = dot(b, L);
+      gl_FragColor = vec4((lB < lMin || lB > lMax) ? a : b, 1.0);
+    }`,
+};
+
 // 暗角和一点点暖色，在色调映射之前做
 const GradeShader = {
   uniforms: { tDiffuse: { value: null }, vignette: { value: 0.32 } },
@@ -62,14 +94,16 @@ export function createView(container, scene, camera, quality) {
     gtao = new GTAOPass(scene, camera, 1, 1);
     gtao.output = GTAOPass.OUTPUT.Default;
     gtao.blendIntensity = 1.0;
-    gtao.updateGtaoMaterial({ radius: 0.3, distanceExponent: 1.4, thickness: 1.5, scale: 1.2, samples: 24, distanceFallOff: 1 });
+    gtao.updateGtaoMaterial({ radius: 0.3, distanceExponent: 1.4, thickness: 0.8, scale: 1.2, samples: 24, distanceFallOff: 1 });
     gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 9, rings: 3, samples: 24 });
     composer.addPass(gtao);
-    bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.12, 0.4, 1.4);
+    bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.12, 0.4, 2.0);
     composer.addPass(bloom);
   }
   composer.addPass(new ShaderPass(GradeShader));
   composer.addPass(new OutputPass());
+  const fxaa = new ShaderPass(FxaaShader);
+  composer.addPass(fxaa);
 
   return {
     renderer,
@@ -104,6 +138,7 @@ export function createView(container, scene, camera, quality) {
     setSize(w, h) {
       renderer.setSize(w, h, false);
       composer.setSize(w, h);
+      fxaa.uniforms.resolution.value.set(w * dpr, h * dpr);
     },
     render() {
       composer.render();
