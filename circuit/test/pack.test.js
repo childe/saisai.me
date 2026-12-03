@@ -276,3 +276,14 @@ test('pack removes via points inside the box and rect may be dragged backwards',
   const k = cloneCircuit(c);
   assert.deepEqual(k, c, 'input unchanged');
 });
+
+test('pack rejects a pin landing on an outer terminal it is already wired to', () => {
+  // 电池 n 在 (10,10)、电阻 a 在 (8,10)，导线 n→a、p→b；框 [9,9]–[15,11] 只框住电阻，芯片中心 (12,10)，引脚 1 落在电池 n 上。
+  const c = makeCircuit({
+    parts: [['p1', 'battery', 8, 10], ['p2', 'resistor', 10, 10, 0, { ohms: 10 }]],
+    wires: [['p1.n', 'p2.a'], ['p1.p', 'p2.b']],
+  });
+  const f = checkPack(c, box(9, 9, 15, 11));
+  assert.equal(f.ok, false, JSON.stringify(f));
+  assert.equal(packChip(c, box(9, 9, 15, 11), META).error?.ok, false);
+});

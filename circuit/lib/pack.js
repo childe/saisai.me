@@ -146,19 +146,17 @@ export function checkPack(circuit, rect) {
     }
   }
   const built = build(circuit, r, inside, pins, { id: CHECK_ID, n: 0, icon: 0, color: 0 });
-  // 新芯片的引脚落在框外接线点上，而它们之间没有穿框导线：打包后凭空多一条连接。
+  // 新芯片的引脚落在框外接线点上：同一格点会多出一条连接（哪怕原来就有导线连着，也会变成两条并联）。
   const inst = built.circuit.parts.at(-1);
   for (let k = 0; k < pins.length; k++) {
-    const term = String(k + 1);
-    const hit = outerAt.get(ptKey(terminalPoint(inst, term, built.circuit.chips))) ?? [];
-    for (const x of hit) {
-      const wired = circuit.wires.some(w => crossing(w, inside)
-        && [[w.a, w.b], [w.b, w.a]].some(([i, o]) => i.part === pins[k].part && i.term === pins[k].term
-          && o.part === x.part && o.term === x.term));
-      if (!wired) return { ok: false, reason: 'pinClash', part: x.part };
-    }
+    const hit = outerAt.get(ptKey(terminalPoint(inst, String(k + 1), built.circuit.chips)));
+    if (hit) return { ok: false, reason: 'pinClash', part: hit[0].part };
   }
   if (!chipBudget(built.circuit).ok) return { ok: false, reason: 'tooBig' };
+  // 兜底：打包前后求解看到的连接边（框内零件按 idMap 改名）必须完全一样。
+  if (!sameEdges(renamedEdges(circuit, built.idMap), connectionEdges(built.circuit))) {
+    return { ok: false, reason: 'pinClash', part: null };
+  }
   return { ok: true, inside, pins };
 }
 
@@ -216,6 +214,18 @@ const renamer = idMap => id => {
   return id;
 };
 const numOf = id => Number(id.slice(1));
+
+// 连接边的两端零件 id 按 idMap 前缀改名。
+function renamedEdges(circuit, idMap) {
+  const rename = renamer(idMap);
+  return connectionEdges(circuit).map(ed => ({
+    ends: ed.ends.map(k => {
+      const dot = k.lastIndexOf('.');
+      return `${rename(k.slice(0, dot))}${k.slice(dot)}`;
+    }).sort(),
+    r: ed.r,
+  }));
+}
 
 export function unpackChip(circuit, instId) {
   const fail = reason => ({ error: { ok: false, reason } });
@@ -285,21 +295,18 @@ export function unpackChip(circuit, instId) {
     if (ia === ib) continue;
     const A = pinEnd(ia ? a.term : b.term), X = ia ? b : a;
     if (!A || at(A) === at(X)) continue;
-    wires.push({ id: `w${nextId++}`, a: { ...A }, b: { ...X } });
+    // 补线的 id 也要跳过已占用、已保留的导线 id。
+    let nid;
+    do nid = `w${nextId++}`; while (takenWires.has(nid));
+    takenWires.add(nid);
+    wires.push({ id: nid, a: { ...A }, b: { ...X } });
   }
   const used = [...partId.values(), ...wireId.values()].map(numOf);
   out = { ...out, nextId: Math.max(nextId, ...used.map(n => n + 1)) };
   const idMap = inner.parts.map(q => [`${I.id}/${q.id}`, partId.get(q.id)]);
 
   // 拆开前的连接边，按 idMap 改名。
-  const rename = renamer(idMap);
-  const before = connectionEdges(circuit).map(ed => {
-    const ends = ed.ends.map(k => {
-      const dot = k.lastIndexOf('.');
-      return `${rename(k.slice(0, dot))}${k.slice(dot)}`;
-    }).sort();
-    return { ends, r: ed.r };
-  });
+  const before = renamedEdges(circuit, idMap);
   // clash：拆开的零件接线点落在原有零件的接线点上，而拆开前它们不连通。
   const parent = new Map();
   const find = x => { while (parent.has(x) && parent.get(x) !== x) x = parent.get(x); return x; };

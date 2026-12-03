@@ -216,3 +216,31 @@ test('unpack one level of a nested chip', async () => {
   assert.deepEqual(u.idMap, [['p9/p1', inner.id]]);
   await assertSameSolve(c, u.circuit, byMap(u.idMap));
 });
+
+test('unpack junction wire skips an inner wire id kept as-is', async () => {
+  const { packCircuit, unpackCircuit } = await import('../lib/share.js');
+  // 从库拖出的芯片：内部导线 w7 没被外层占用会原样保留；外层 nextId 正好是 7。
+  const def = makeDef({
+    id: 'kR',
+    pins: [['p5', 'a', 'l'], ['p6', 'b', 'r']],
+    parts: [['p5', 'resistor', -3, 0], ['p6', 'resistor', 3, 0, 0, { ohms: 470 }]],
+    wires: [['p5.b', 'p6.a']],
+  });
+  assert.equal(def.circuit.wires[0].id, 'w7');
+  const c = {
+    rev: 1, topoRev: 1, nextId: 7,
+    parts: [
+      { id: 'p1', type: 'battery', x: 19, y: 10, rot: 0, params: makeCircuit({ parts: [['p1', 'battery', 0, 0]] }).parts[0].params },
+      { id: 'p2', type: 'chip', x: 23, y: 10, rot: 0, params: { ref: 'kR' } },
+    ],
+    wires: [{ id: 'w3', a: { part: 'p2', term: '2' }, b: { part: 'p1', term: 'p' }, via: [[25, 14], [17, 14]] }],
+    chips: chipsOf(def),
+  };
+  assert.ok(unpackCircuit(packCircuit(c)), 'input shares');
+  const u = unpackChip(c, 'p2');
+  assert.ok(!u.error, JSON.stringify(u.error));
+  const ids = u.circuit.wires.map(w => w.id);
+  assert.equal(new Set(ids).size, ids.length, `wire ids ${ids}`);
+  assert.ok(unpackCircuit(packCircuit(u.circuit)), 'result shares');
+  await assertSameSolve(c, u.circuit, byMap(u.idMap));
+});
