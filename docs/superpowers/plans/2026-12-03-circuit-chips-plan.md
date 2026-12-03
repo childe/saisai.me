@@ -33,7 +33,7 @@
 3. **展开后内部零件的坐标碰巧落在外部零件的接线点上**：不能凭空多出连接。→ Task 2 `inner parts never junction with outer parts`。
 4. **拆开时内部零件超出画布、或落到别的零件接线点上**：拒绝并提示，电路和历史都不变。→ Task 6 `unpack refuses off-board and clashes`。
 5. **从库里删掉芯片后，作品里已放的同款芯片**：照常显示、求解、撤销（作品自带 `chips` 表）。→ Task 7 `deleting from library keeps placed chips working`。
-6. **芯片引脚靠「同一格点」连着外部接线点，没有导线，然后拆开**：引脚消失后这条连接不能丢。期望：拆开时补一根显式导线，求解结果不变，撤销后回到原状态。→ Task 6 `unpack keeps pin junctions as wires`、Task 7 `unpack and undo keep a pin-junction circuit running`。
+6. **芯片引脚靠「同一格点」连着外部接线点，没有导线，然后拆开**：引脚消失后这条连接不能丢。期望：拆开时补一根显式导线，求解结果不变，撤销后回到原状态。→ Task 6 `unpack keeps pin junctions as wires`、Task 7 `unpack and undo keep a pin-junction circuit running`。引脚是该格点第一个接线点、且还叠着两个以上外部接线点时，拆开后 `solve` 会在外部接线点之间重新生成隐含导线，星形变三角形，无法精确保留：拒绝拆开（`'pinStack'`）并提示。→ Task 6 `unpack refuses a pin with two stacked terminals`、`unpack keeps a star when the pin is not the center`。
 7. **框选只要求零件中心在框内，接线点可能在框外**（窄框框住电阻中心，电阻端点和整条导线都在框外）：引脚分边仍要有确定结果。→ Task 5 `pins: terminal outside a narrow box still gets a side`。
 
 ---
@@ -197,7 +197,7 @@
   - `findPins(circuit, inside, rect) -> [{ part, term, side, at: [x, y] }]`：已按 spec 规则排好序。
   - `checkPack(circuit, rect) -> { ok: true, inside, pins } | { ok: false, reason, part?, other? }`，`reason ∈ 'empty' | 'noPins' | 'forbidden' | 'junction' | 'pinClash' | 'tooBig'`。
   - `packChip(circuit, rect, { id, n, icon, color }) -> { circuit, def, inst, idMap } | { error: <checkPack 的失败对象> }`。
-  - `packMessage(circuit, fail) -> string`：`empty` →「框里没有零件」；`noPins` →「框里的零件要用导线连到框外，才有引脚」；`forbidden` →「把${label}移到框外」；`junction` →「${labelA}和${labelB}的接线点叠在一起，先拉开再用导线连」；`pinClash` →「芯片的引脚会碰到别的接线点，先挪开一点」；`tooBig` →「芯片太大了」；`offBoard` →「拆开后会超出画布，先把芯片往中间挪」；`clash` →「拆开的零件会碰到别的接线点，先挪开一点」（后两条给 Task 6 用）。
+  - `packMessage(circuit, fail) -> string`：`empty` →「框里没有零件」；`noPins` →「框里的零件要用导线连到框外，才有引脚」；`forbidden` →「把${label}移到框外」；`junction` →「${labelA}和${labelB}的接线点叠在一起，先拉开再用导线连」；`pinClash` →「芯片的引脚会碰到别的接线点，先挪开一点」；`tooBig` →「芯片太大了」；`offBoard` →「拆开后会超出画布，先把芯片往中间挪」；`clash` →「拆开的零件会碰到别的接线点，先挪开一点」；`pinStack` →「芯片引脚上叠着好几个接线点，先拉开再用导线连」（后三条给 Task 6 用）。
 
 引脚规则（spec「打包」第 3 条，逐条落实）：
 - 穿框导线 = 一端零件在 `inside`、另一端不在。同一接线点（`part.term`）多根穿框导线只算一个引脚，用 `circuit.wires` 里最前的那根定边和交点。
@@ -245,13 +245,15 @@
 
 **Interfaces:**
 - Consumes: `junctionPairs`（Task 2）、`rotatePoint`、`BOARD`。
-- Produces: `unpackChip(circuit, instId) -> { circuit, idMap } | { error: { ok: false, reason: 'missing' | 'offBoard' | 'clash' } }`。
+- Produces: `unpackChip(circuit, instId) -> { circuit, idMap } | { error: { ok: false, reason: 'missing' | 'offBoard' | 'pinStack' | 'clash' } }`。
 
 规则：
 - 内部零件坐标 `[I.x, I.y] + rotatePoint([q.x, q.y], I.rot)`，`rot = (q.rot + I.rot) % 4`；`via` 同样变换。任一零件中心或 `via` 点超出 `[0, BOARD.w] × [0, BOARD.h]` → `'offBoard'`。
+- 内部零件在 `parts` 里替换掉实例 `I` 原来的位置（按定义内部顺序展开），其余零件相对顺序不变——下面「同一格点」规则依赖这一点。
 - 内部零件 id 在画布上没被占用就保留，被占用就用 `p${nextId++}` 重新分配；内部导线 id 同理用 `w${nextId++}`。最后 `nextId = max(nextId, 所有保留 id 的数字 + 1)`（分享校验要求 id 数字 < `nextId`）。
 - 连到实例引脚 `k` 的外部导线改接 `pins[k-1]` 对应的新 id 接线点，`via` 不动。
 - 引脚的「同一格点」连接：拆开前对输入电路调 `junctionPairs`，取一端是实例 `I` 引脚 `k` 的每一对（另一端是别的零件接线点或别的芯片引脚），拆开后补一根显式导线：一端是 `pins[k-1]` 对应的新 id 接线点，另一端不变；id 用 `w${nextId++}`，不带 `r`、不带 `via`（和隐含导线一样用 `R_WIRE`，电阻不变）。不补这根线，引脚消失、内部接线点还原到别处，这条连接就断了；`clash` 检查看不到这种丢失。
+- 多端点叠在引脚上 → `'pinStack'`：对实例 `I` 任一引脚所在格点 `P`，记 `P` 上不属于 `I` 的接线点为 `R`（按 `junctionPairs` 的遍历顺序）。如果 `P` 上第一个接线点（`junctionPairs` 的星形中心）是 `I` 的引脚，且 `|R| >= 2`，拒绝拆开。原因：拆开前连接是以引脚为中心的星形 `引脚—R1、引脚—R2…`；拆开后 `R` 仍重合，`solve` 的 `junctionWires` 会再生成 `R1—R2…`，补的显式导线又是 `新接线点—R1、新接线点—R2…`，星形变成三角形；导线电阻是 `R_WIRE`，不是理想短接，电流会变；不改 `solve` 就无法抑制这些重新生成的隐含导线。其余情况都能精确保留：中心不是 `I` 的引脚时，中心就是 `R1`（其余零件顺序不变），拆开后 `solve` 生成的 `R1—Ri` 恰好等于原来的边，补的显式导线只替换 `R1—引脚`；`|R| <= 1` 时拆开后 `P` 上没有隐含导线。检查顺序：`missing` → `offBoard` → `pinStack` → `clash`。
 - 拆开后的零件接线点与画布上原有零件的接线点在同一格点，且拆开前没有对应连接 → `'clash'`（Review Focus 4）。
 - `chips` 表保留（内部嵌套的芯片实例还要用）；`rev`、`topoRev` 加 1。
 - `idMap = [[`${I}/${q}`, newId(q)] for 每个内部零件]`（内部芯片实例的前缀映射会带上它更深的零件）。
@@ -262,6 +264,8 @@
   - `unpack reassigns clashing ids and bumps nextId`：画布上已有 `p4`，内部也有 `p4` → 新 id 为 `p${old nextId}`，`idMap` 有 `['p9/p4', 'p<new>']`；结果 `nextId` 大于所有 id 数字。
   - `unpack refuses off-board and clashes`：实例挪到 `(1, 1)` → `'offBoard'`；内部零件会落在别的零件接线点上 → `'clash'`；两种情况输入电路原样不变。
   - `unpack keeps pin junctions as wires`：芯片引脚 `'1'` 与外部电池 `p` 端在同一格点、没有导线（自由模式拖动芯片即可出现），拆开后多出一根连 `pins[0]` 新 id 接线点和电池 `p` 端的导线、没有 `r`；`assertSameSolve` 与拆开前一致（按 `idMap` 映射）；同一芯片两个引脚分别靠重合连到两个外部零件时补两根。
+  - `unpack refuses a pin with two stacked terminals`：先放芯片 `I`，再放外部电阻 `B`、`C`，把 `B`、`C` 各一端都挪到 `I` 的引脚 `'1'` 所在格点、没有导线 → `reason === 'pinStack'`，输入电路原样不变，`packMessage` 为「芯片引脚上叠着好几个接线点，先拉开再用导线连」。
+  - `unpack keeps a star when the pin is not the center`：先放电阻 `B`，再放芯片 `I`，再放电阻 `C`，三个接线点同格点 → 拆开成功；拆开后电路在该格点的连接边（显式导线 + `solve` 生成的隐含导线）与拆开前展开电路的边按 `idMap` 映射后相等，`assertSameSolve` 一致；只有 `B` 一个外部接线点、引脚是中心时同样成功且一致。
   - `unpack one level of a nested chip`：拆外层后，画布上出现内层芯片实例，`chips` 表仍含内层定义。
 
 - [ ] **Step 2:** 运行 → FAIL。
