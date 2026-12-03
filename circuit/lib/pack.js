@@ -1,7 +1,8 @@
 // 框选打包、拆开芯片：纯函数，返回新电路和运行状态要用的 id 映射。
 import { partInfo } from './chip-shape.js';
-import { terminalPoint, wirePoints } from './geometry.js';
-import { FORBIDDEN_IN_CHIP, chipBudget } from './chips.js';
+import { terminalPoint, wirePoints, rotatePoint, BOARD } from './geometry.js';
+import { FORBIDDEN_IN_CHIP, chipBudget, expand, junctionPairs } from './chips.js';
+import { PHYS } from './parts.js';
 
 const EPS = 1e-9;
 
@@ -185,4 +186,165 @@ export function packMessage(circuit, fail) {
     case 'pinStack': return '芯片引脚上叠着别的接线点，拆开后连法会变，先拉开再用导线连';
     default: return '';
   }
+}
+
+const endKey = e => `${e.part}.${e.term}`;
+
+// 求解看到的全部连接边：展开后的导线，加上（没展开时）同一格点的隐含导线。端点无序，电阻缺省 R_WIRE。
+export function connectionEdges(circuit) {
+  const e = expand(circuit);
+  const ws = e.wires.filter(w => w.fault !== 'open');
+  const all = e.junctionsExplicit ? ws : [...ws, ...junctionPairs(e)];
+  return all.map(w => ({ ends: [endKey(w.a), endKey(w.b)].sort(), r: w.r ?? PHYS.R_WIRE }));
+}
+
+const edgeKey = ed => `${ed.ends[0]}|${ed.ends[1]}|${ed.r}`;
+const sameEdges = (xs, ys) => {
+  if (xs.length !== ys.length) return false;
+  const count = new Map();
+  for (const x of xs) count.set(edgeKey(x), (count.get(edgeKey(x)) ?? 0) + 1);
+  for (const y of ys) {
+    const n = count.get(edgeKey(y));
+    if (!n) return false;
+    count.set(edgeKey(y), n - 1);
+  }
+  return true;
+};
+
+const renamer = idMap => id => {
+  for (const [from, to] of idMap) if (id === from || id.startsWith(`${from}/`)) return to + id.slice(from.length);
+  return id;
+};
+const numOf = id => Number(id.slice(1));
+
+export function unpackChip(circuit, instId) {
+  const fail = reason => ({ error: { ok: false, reason } });
+  const idx = circuit.parts.findIndex(p => p.id === instId);
+  const I = circuit.parts[idx];
+  const def = I?.type === 'chip' ? circuit.chips?.[I.params?.ref] : null;
+  if (!def) return fail('missing');
+  const place = ([x, y]) => {
+    const [dx, dy] = rotatePoint([x, y], I.rot);
+    return [I.x + dx, I.y + dy];
+  };
+  const onBoard = ([x, y]) => x >= 0 && x <= BOARD.w && y >= 0 && y <= BOARD.h;
+  const inner = def.circuit;
+  for (const q of inner.parts) if (!onBoard(place([q.x, q.y]))) return fail('offBoard');
+  for (const w of inner.wires) if (Array.isArray(w.via) && !w.via.every(pt => onBoard(place(pt)))) return fail('offBoard');
+
+  // 新 id：没被占用就保留，被占用就用 nextId 重新分配。
+  let nextId = circuit.nextId;
+  const takenParts = new Set(circuit.parts.map(p => p.id));
+  const takenWires = new Set(circuit.wires.map(w => w.id));
+  const assign = (ids, taken, prefix) => {
+    const out = new Map();
+    for (const id of ids) if (!taken.has(id)) { out.set(id, id); taken.add(id); }
+    for (const id of ids) {
+      if (out.has(id)) continue;
+      let nid;
+      do nid = `${prefix}${nextId++}`; while (taken.has(nid));
+      taken.add(nid);
+      out.set(id, nid);
+    }
+    return out;
+  };
+  const partId = assign(inner.parts.map(q => q.id), takenParts, 'p');
+  const wireId = assign(inner.wires.map(w => w.id), takenWires, 'w');
+  const pinEnd = k => {
+    const pin = def.pins[Number(k) - 1];
+    return pin ? { part: partId.get(pin.part), term: pin.term } : null;
+  };
+  const newParts = inner.parts.map(q => {
+    const [x, y] = place([q.x, q.y]);
+    return { ...q, id: partId.get(q.id), x, y, rot: (q.rot + I.rot) % 4, params: { ...q.params } };
+  });
+  const parts = [...circuit.parts.slice(0, idx), ...newParts, ...circuit.parts.slice(idx + 1)];
+  const remapEnd = e => (e.part === I.id ? pinEnd(e.term) : e);
+  const wires = [];
+  for (const w of circuit.wires) {
+    if (w.a.part !== I.id && w.b.part !== I.id) { wires.push(w); continue; }
+    const a = remapEnd(w.a), b = remapEnd(w.b);
+    if (!a || !b) continue;
+    wires.push({ ...w, a: { ...a }, b: { ...b } });
+  }
+  for (const w of inner.wires) {
+    const k = { ...w, id: wireId.get(w.id), a: { part: partId.get(w.a.part), term: w.a.term }, b: { part: partId.get(w.b.part), term: w.b.term } };
+    if (Array.isArray(w.via)) k.via = w.via.map(place);
+    wires.push(k);
+  }
+  let out = {
+    ...circuit, rev: circuit.rev + 1, topoRev: circuit.topoRev + 1, parts, wires,
+  };
+  const at = e => {
+    const p = parts.find(q => q.id === e.part);
+    return p ? terminalPoint(p, e.term, circuit.chips).join(',') : null;
+  };
+  // 引脚靠「同一格点」连着的外部接线点：拆开后不在同一格点了，就补一根导线。
+  for (const { a, b } of junctionPairs(circuit)) {
+    const ia = a.part === I.id, ib = b.part === I.id;
+    if (ia === ib) continue;
+    const A = pinEnd(ia ? a.term : b.term), X = ia ? b : a;
+    if (!A || at(A) === at(X)) continue;
+    wires.push({ id: `w${nextId++}`, a: { ...A }, b: { ...X } });
+  }
+  const used = [...partId.values(), ...wireId.values()].map(numOf);
+  out = { ...out, nextId: Math.max(nextId, ...used.map(n => n + 1)) };
+  const idMap = inner.parts.map(q => [`${I.id}/${q.id}`, partId.get(q.id)]);
+
+  // 拆开前的连接边，按 idMap 改名。
+  const rename = renamer(idMap);
+  const before = connectionEdges(circuit).map(ed => {
+    const ends = ed.ends.map(k => {
+      const dot = k.lastIndexOf('.');
+      return `${rename(k.slice(0, dot))}${k.slice(dot)}`;
+    }).sort();
+    return { ends, r: ed.r };
+  });
+  // clash：拆开的零件接线点落在原有零件的接线点上，而拆开前它们不连通。
+  const parent = new Map();
+  const find = x => { while (parent.has(x) && parent.get(x) !== x) x = parent.get(x); return x; };
+  for (const ed of before) {
+    const [ra, rb] = ed.ends.map(find);
+    if (ra !== rb) parent.set(ra, rb);
+  }
+  const newIds = new Set(partId.values());
+  const outerAt = new Map();
+  for (const p of parts) {
+    if (newIds.has(p.id)) continue;
+    for (const t of partInfo(p, circuit.chips).terms) {
+      const k = terminalPoint(p, t, circuit.chips).join(',');
+      if (!outerAt.has(k)) outerAt.set(k, []);
+      outerAt.get(k).push(endKey({ part: p.id, term: t }));
+    }
+  }
+  for (const p of newParts) {
+    for (const t of partInfo(p, circuit.chips).terms) {
+      const hits = outerAt.get(terminalPoint(p, t, circuit.chips).join(',')) ?? [];
+      const me = endKey({ part: p.id, term: t });
+      // 芯片实例的引脚在展开边里不出现：用它解析到的内部接线点判断连通。
+      const meKeys = expandedKeys(out, me);
+      for (const x of hits) {
+        const xKeys = expandedKeys(out, x);
+        if (!meKeys.some(m => xKeys.some(k => find(m) === find(k)))) return fail('clash');
+      }
+    }
+  }
+  if (!sameEdges(before, connectionEdges(out))) return fail('pinStack');
+  return { circuit: out, idMap };
+}
+
+// 接线点键 → 展开后的接线点键：芯片实例的引脚在展开边里不出现，换成它解析到的内部接线点。
+function expandedKeys(c, key) {
+  const dot = key.lastIndexOf('.');
+  const id = key.slice(0, dot), term = key.slice(dot + 1);
+  let part = c.parts.find(p => p.id === id), t = term, pre = '';
+  for (let depth = 0; part?.type === 'chip' && depth < 64; depth++) {
+    const def = c.chips?.[part.params?.ref];
+    const pin = def?.pins?.[Number(t) - 1];
+    if (!pin) return [];
+    pre += `${part.id}/`;
+    part = def.circuit.parts.find(q => q.id === pin.part);
+    t = pin.term;
+  }
+  return part ? [`${pre}${part.id}.${t}`] : [];
 }
