@@ -330,6 +330,15 @@ export function reduce(state, action) {
       const library = addDefs(state.library, defs, p.params.ref);
       return { ...state, library };
     }
+    case 'peekChip':
+      if (!c.chips || !Object.hasOwn(c.chips, action.ref)) return state;
+      return { ...state, peek: [...state.peek, action.ref] };
+    case 'peekBack':
+      if (!state.peek.length) return state;
+      return { ...state, peek: state.peek.slice(0, -1) };
+    case 'peekClose':
+      if (!state.peek.length) return state;
+      return { ...state, peek: [] };
     case 'deleteLibraryChip': {
       const library = removeChip(state.library, action.id);
       return { ...state, library };

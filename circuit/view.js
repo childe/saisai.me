@@ -7,6 +7,9 @@ import { specRows, readingText, formatOhms } from './lib/specs.js';
 import { drawPart } from './lib/drawings.js';
 import { TASKS, remainingPalette } from './lib/tasks.js';
 import { taskbarHtml, taskbarCacheKey } from './lib/taskbar.js';
+import { drawChip, chipMiniArt, chipViewSvg } from './lib/chip-art.js';
+import { chipShape, CHIP_ICONS, CHIP_COLORS } from './lib/chip-shape.js';
+import { visibleChips } from './lib/library.js';
 
 export { taskListHtml, taskbarHtml, parseAnswer } from './lib/taskbar.js';
 
@@ -14,6 +17,7 @@ let last = null;
 const wireCache = new Map();
 const partCache = new Map();
 let paletteKey = '';
+let paletteLib = null;
 let panelKey = '';
 
 const PARAM_UI = {
@@ -119,6 +123,16 @@ function partItems(state, space) {
   return circuit.parts.map(p => {
     const vis = partVisual(p, result.ok ? result.parts[p.id] : undefined, damage, result.ok, relays);
     const selected = sel?.kind === 'part' && sel.id === p.id;
+    if (p.type === 'chip') {
+      const def = circuit.chips?.[p.params.ref];
+      const s = ((def ? chipShape(def).half : 2) - 0.4) * GRID + 12;
+      const selBox = selected ? `<rect class="sel" x="${-s}" y="${-s}" width="${2 * s}" height="${2 * s}" rx="12"/>` : '';
+      return {
+        id: p.id, vis,
+        attrs: { 'data-id': p.id, class: 'part chip', transform: `translate(${p.x * GRID} ${p.y * GRID}) rotate(${p.rot * 90})` },
+        html: selBox + drawChip(p, def, state.style),
+      };
+    }
     let art = drawPart(p, state.style, vis);
     if (p.type === 'motor' && Math.abs(vis.spin) >= 0.05) {
       const period = Math.round((1 / Math.abs(vis.spin)) * 100) / 100;
@@ -140,27 +154,90 @@ function renderToolbar(dom, state, space) {
   for (const b of dom.styleButtons) b.classList.toggle('on', b.dataset.style === state.style);
   dom.undoBtn.disabled = space.history.length === 0;
   if (dom.shareBtn) dom.shareBtn.hidden = state.mode === 'task';
+  if (dom.chipBtn) {
+    dom.chipBtn.hidden = state.mode !== 'free';
+    dom.chipBtn.classList.toggle('on', !!state.boxing);
+  }
   if (dom.muteBtn) dom.muteBtn.textContent = state.muted ? '🔇' : '🔊';
 }
 
-function renderPalette(dom, state, space) {
+// 元件栏列表的 HTML。自由搭建时在零件后面加「我的芯片」分组。
+export function paletteHtml(state, space) {
   const task = state.mode === 'task' ? TASKS[state.task.index] : null;
   const remain = task ? remainingPalette(task, space.circuit) : null;
   const types = task ? PART_TYPES.filter(t => t in task.palette) : PART_TYPES;
-  const key = JSON.stringify([state.style, state.mode, task?.id, remain]);
-  if (key === paletteKey) return;
-  paletteKey = key;
-  const list = dom.palette.querySelector('.palette-list');
-  if (!types.length) {
-    list.innerHTML = `<div class="pal-note">${task?.paletteNote ?? '只需要改导线'}</div>`;
-    return;
-  }
-  list.innerHTML = types.map(t => {
+  if (!types.length) return `<div class="pal-note">${task?.paletteNote ?? '只需要改导线'}</div>`;
+  let html = types.map(t => {
     const n = remain ? remain[t] : null;
     const empty = n === 0;
     return `<div class="pal-item${empty ? ' empty' : ''}" data-type="${t}">` +
       `${n !== null ? `<span class="count">×${n}</span>` : ''}${miniArt(t, state.style)}<div class="name">${PARTS[t].label}</div></div>`;
   }).join('');
+  if (state.mode !== 'free') return html;
+  html += '<div class="pal-group">我的芯片</div>';
+  const chips = visibleChips(state.library);
+  if (!chips.length) return html + '<div class="pal-note">点顶栏的做芯片，把一块电路打包</div>';
+  return html + chips.map(d => `<div class="pal-item chip" data-chip="${d.id}">` +
+    `<button class="pal-del" data-chip-del="${d.id}" aria-label="从我的芯片里删掉">×</button>` +
+    `${chipMiniArt(d)}<div class="name">${CHIP_ICONS[d.icon] ?? ''} 芯片 ${d.n}</div></div>`).join('');
+}
+
+function renderPalette(dom, state, space) {
+  const task = state.mode === 'task' ? TASKS[state.task.index] : null;
+  const remain = task ? remainingPalette(task, space.circuit) : null;
+  const key = JSON.stringify([state.style, state.mode, task?.id, remain]);
+  if (key === paletteKey && state.library === paletteLib) return;
+  paletteKey = key;
+  paletteLib = state.library;
+  dom.palette.querySelector('.palette-list').innerHTML = paletteHtml(state, space);
+}
+
+// 选中芯片时的面板。
+export function chipPanelHtml(state, p, def) {
+  const inLib = visibleChips(state.library).some(d => d.id === p.params.ref);
+  const title = def ? `芯片 ${def.n}` : '芯片';
+  let html = `<h2>${title}</h2>`;
+  if (def) {
+    html += '<div class="row"><button class="btn" data-action="peek">看里面</button><button class="btn" data-action="unpack">拆开</button></div>';
+    if (!inLib) html += '<div class="row"><button class="btn" data-action="collect">收进我的芯片</button></div>';
+  }
+  return html + '<div class="row"><button class="btn" data-action="rotate">旋转 90°</button><button class="btn danger" data-action="deletePart">删除</button></div>';
+}
+
+// 打包前选图标、颜色的小面板。
+export function packBoxHtml(draft, icon = 0, color = 0) {
+  return `<div class="confirm-box pack-box"><p>芯片 ${draft.n}</p>` +
+    `<div class="pick-row">${CHIP_ICONS.map((ic, i) => `<button class="btn pick${i === icon ? ' on' : ''}" data-icon="${i}">${ic}</button>`).join('')}</div>` +
+    `<div class="pick-row">${CHIP_COLORS.map((c, i) => `<button class="btn pick swatch${i === color ? ' on' : ''}" data-color="${i}" style="background:${c}" aria-label="颜色 ${i + 1}"></button>`).join('')}</div>` +
+    '<div class="confirm-actions"><button class="btn on" data-pack="ok">确定</button><button class="btn" data-pack="cancel">取消</button></div></div>';
+}
+
+let packKey = null;
+function renderPackBox(dom, state) {
+  if (!dom.packBox) return;
+  const draft = state.packDraft;
+  dom.packBox.hidden = !draft;
+  if (!draft) { packKey = null; return; }
+  if (packKey === draft) return;
+  packKey = draft;
+  dom.packBox.innerHTML = packBoxHtml(draft, dom.packPick?.icon ?? 0, dom.packPick?.color ?? 0);
+}
+
+let peekKey = '';
+function renderChipView(dom, state, space) {
+  if (!dom.chipView) return;
+  const ref = state.peek.at(-1);
+  const def = ref && space.circuit.chips?.[ref];
+  dom.chipView.hidden = !def;
+  if (!def) { peekKey = ''; return; }
+  const key = JSON.stringify([state.peek, state.style]);
+  if (key === peekKey) return;
+  peekKey = key;
+  dom.chipView.innerHTML = '<div class="chip-view-box"><div class="chip-view-head">' +
+    `<button class="btn" data-peek-back${state.peek.length > 1 ? '' : ' hidden'}>← 返回</button>` +
+    `<h2>${CHIP_ICONS[def.icon] ?? ''} 芯片 ${def.n}</h2><button class="btn" data-peek-close>关闭</button></div>` +
+    `<div class="chip-view-body">${chipViewSvg(def, space.circuit.chips, state.style)}</div>` +
+    '<p class="chip-view-note">只能看，不能改。点里面的芯片可以接着往里看。</p></div>';
 }
 
 function renderPanel(dom, state, space) {
@@ -173,7 +250,11 @@ function renderPanel(dom, state, space) {
   let html = null, key = 'none';
   if (sel?.kind === 'part') {
     const p = circuit.parts.find(x => x.id === sel.id);
-    if (p?.type === 'node') {
+    if (p?.type === 'chip') {
+      const def = circuit.chips?.[p.params.ref];
+      key = JSON.stringify(['chip', p.id, p.params.ref, visibleChips(state.library).some(d => d.id === p.params.ref)]);
+      if (key !== panelKey) html = chipPanelHtml(state, p, def);
+    } else if (p?.type === 'node') {
       key = JSON.stringify(['node', p.id, state.mode, lockedItem(p)]);
       if (key !== panelKey) html = '<h2>连接点</h2>' + (lockedItem(p) ? '' : '<div class="row"><button class="btn danger" data-action="deletePart">删除</button></div>');
     } else if (p) {
@@ -296,4 +377,6 @@ export function render(dom, state) {
   if (dom.confirmText) dom.confirmText.textContent = task ? '重来这一关？' : '清空画布？';
   if (dom.confirmYes) dom.confirmYes.textContent = task ? '重来' : '清空';
   renderPanel(dom, state, space);
+  renderPackBox(dom, state);
+  renderChipView(dom, state, space);
 }
