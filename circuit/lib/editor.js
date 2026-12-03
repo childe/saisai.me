@@ -5,7 +5,9 @@ import {
 } from './circuit.js';
 import { wirePoints, nearestOnRoute } from './geometry.js';
 import { createDamage, repair } from './damage.js';
-import { settleCircuit as settle, tickCircuit as tick, remapState } from './chips.js';
+import { settleCircuit as settle, tickCircuit as tick, remapState, chipBudget, collectDefs } from './chips.js';
+import { checkPack, packChip, unpackChip, packMessage } from './pack.js';
+import { emptyLibrary, libraryDefs, addDefs, removeChip } from './library.js';
 import { createRelays } from './relay.js';
 import { TASKS, evaluateTask, remainingPalette } from './tasks.js';
 
@@ -51,8 +53,19 @@ export function createEditor() {
     confirmClear: false,
     free: makeSpace(createCircuit()),
     task: makeTaskSpace(0),
+    library: emptyLibrary(),
+    boxing: false,
+    packDraft: null,
+    peek: [],
+    notice: null,
   };
 }
+
+// 提示一句话：seq 每次加 1，同一句话连说两次也能被看到。
+const withNotice = (state, text) => ({ ...state, notice: { text, seq: (state.notice?.seq ?? 0) + 1 } });
+const TOO_BIG = '芯片太大了';
+const CHIP_UI_OFF = { boxing: false, packDraft: null, peek: [] };
+const reverseMap = idMap => idMap.map(([a, b]) => [b, a]);
 
 export function activeSpace(state) {
   return state.mode === 'task' ? state.task : state.free;
@@ -120,7 +133,7 @@ export function reduce(state, action) {
         const left = state.mode;
         const sp = state[left];
         const parts = releaseButtons(sp.circuit.parts);
-        const out = { ...state, mode: action.mode, selection: null, confirmClear: false };
+        const out = { ...state, mode: action.mode, selection: null, confirmClear: false, ...CHIP_UI_OFF };
         if (parts === sp.circuit.parts) return out;
         const circuit = { ...sp.circuit, parts, rev: sp.circuit.rev + 1, topoRev: sp.circuit.topoRev + 1 };
         // 重新 settle 但保留损坏和继电器状态
@@ -236,7 +249,7 @@ export function reduce(state, action) {
       if (!action.circuit || typeof action.circuit !== 'object') return state;
       const old = state.free.circuit;
       const circuit = { ...action.circuit, rev: old.rev + 1, topoRev: old.topoRev + 1 };
-      return { ...state, mode: 'free', free: makeSpace(circuit), selection: null, confirmClear: false };
+      return { ...state, mode: 'free', free: makeSpace(circuit), selection: null, confirmClear: false, ...CHIP_UI_OFF };
     }
     case 'submitAnswer': {
       if (space.passed) return state; // 过关后再答不改结果
@@ -262,6 +275,64 @@ export function reduce(state, action) {
     case 'nextTask': {
       if (state.task.index >= TASKS.length - 1) return state;
       return reduce(state, { type: 'chooseTask', index: state.task.index + 1 });
+    }
+    case 'setLibrary':
+      if (!action.library || action.library === state.library) return state;
+      return { ...state, library: action.library };
+    case 'startBox':
+      if (state.mode !== 'free' || state.boxing) return state;
+      return { ...state, boxing: true, packDraft: null, selection: null };
+    case 'cancelBox':
+      if (!state.boxing && !state.packDraft) return state;
+      return { ...state, boxing: false, packDraft: null };
+    case 'boxDrawn': {
+      if (state.mode !== 'free' || !state.boxing || !action.rect) return state;
+      const check = checkPack(c, action.rect);
+      if (!check.ok) return withNotice({ ...state, packDraft: null }, packMessage(c, check));
+      return { ...state, packDraft: { rect: action.rect, n: state.library.next } };
+    }
+    case 'pack': {
+      if (state.mode !== 'free' || !state.packDraft || typeof action.id !== 'string') return state;
+      const r = packChip(c, state.packDraft.rect, { id: action.id, n: state.library.next, icon: action.icon ?? 0, color: action.color ?? 0 });
+      if (r.error) return withNotice(state, packMessage(c, r.error));
+      const library = addDefs(state.library, collectDefs(r.circuit.chips, action.id), action.id);
+      return commit(state, r.circuit, {
+        idMap: r.idMap, undoMap: reverseMap(r.idMap),
+        extra: { selection: { kind: 'part', id: r.inst }, boxing: false, packDraft: null, library },
+      });
+    }
+    case 'unpack': {
+      if (state.mode !== 'free') return state;
+      const r = unpackChip(c, action.id);
+      if (r.error) return withNotice(state, packMessage(c, r.error));
+      return commit(state, r.circuit, { idMap: r.idMap, undoMap: reverseMap(r.idMap), extra: { selection: null, peek: [] } });
+    }
+    case 'placeChip': {
+      if (state.mode !== 'free') return state;
+      const defs = collectDefs(libraryDefs(state.library), action.ref);
+      if (!defs) return state;
+      const id = `p${c.nextId}`;
+      const part = { id, type: 'chip', x: action.x, y: action.y, rot: 0, params: { ref: action.ref } };
+      const next = {
+        ...c, rev: c.rev + 1, topoRev: c.topoRev + 1, nextId: c.nextId + 1,
+        parts: [...c.parts, part], chips: { ...(c.chips ?? {}), ...defs },
+      };
+      if (!chipBudget(next).ok) return withNotice(state, TOO_BIG);
+      return commit(state, next, { extra: { selection: { kind: 'part', id } } });
+    }
+    case 'collectChip': {
+      if (state.mode !== 'free') return state;
+      const p = findPart(c, action.id);
+      if (p?.type !== 'chip') return state;
+      const defs = collectDefs(c.chips, p.params.ref);
+      if (!defs) return state;
+      if (!chipBudget({ chips: defs, parts: [p], wires: [] }).ok) return withNotice(state, TOO_BIG);
+      const library = addDefs(state.library, defs, p.params.ref);
+      return { ...state, library };
+    }
+    case 'deleteLibraryChip': {
+      const library = removeChip(state.library, action.id);
+      return { ...state, library };
     }
     case 'tick': {
       const ws = tick(space, action.dt);
