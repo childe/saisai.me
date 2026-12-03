@@ -1,5 +1,5 @@
 // 网格、端点坐标（含旋转）、触控命中、导线直角走线。坐标单位：网格。
-import { PARTS } from './parts.js';
+import { partInfo } from './chip-shape.js';
 
 export const GRID = 40;
 export const BOARD = Object.freeze({ w: 84, h: 54 });
@@ -16,8 +16,9 @@ export function rotatePoint([x, y], rot) {
   return [px, py];
 }
 
-export function terminalPoint(part, term) {
-  const [lx, ly] = rotatePoint(PARTS[part.type].termPos[term], part.rot);
+// chips：芯片定义表；芯片实例的引脚坐标要靠它算。
+export function terminalPoint(part, term, chips) {
+  const [lx, ly] = rotatePoint(partInfo(part, chips).termPos[term], part.rot);
   return [part.x + lx, part.y + ly];
 }
 
@@ -55,11 +56,11 @@ export function wirePoints(circuit, wire) {
   if (!pa || !pb) return null;
   if (pa === pb && !Array.isArray(wire.via)) {
     // 同一元件两端之间的导线：往元件本地 +y 方向（拨片的反方向）绕出一个 U 形，不压在本体上。
-    const p1 = terminalPoint(pa, wire.a.term), p2 = terminalPoint(pa, wire.b.term);
+    const p1 = terminalPoint(pa, wire.a.term, circuit.chips), p2 = terminalPoint(pa, wire.b.term, circuit.chips);
     const [ox, oy] = rotatePoint([0, SELF_WIRE_OFFSET], pa.rot);
     return [p1, [p1[0] + ox, p1[1] + oy], [p2[0] + ox, p2[1] + oy], p2];
   }
-  const A = terminalPoint(pa, wire.a.term), B = terminalPoint(pb, wire.b.term);
+  const A = terminalPoint(pa, wire.a.term, circuit.chips), B = terminalPoint(pb, wire.b.term, circuit.chips);
   if (!Array.isArray(wire.via)) return wireRoute(A, B);
   // 显式路线：依次经过各拐点（含 via: []），相邻两点之间按直角走线。
   const stops = [A, ...wire.via, B];
@@ -126,8 +127,8 @@ export function hitTest(circuit, pt, k = 1, selWire = null) {
   const parts = [...circuit.parts].reverse();
   let best = null, bestD = Infinity;
   for (const p of parts) {
-    for (const term of PARTS[p.type].terms) {
-      const [tx, ty] = terminalPoint(p, term);
+    for (const term of partInfo(p, circuit.chips).terms) {
+      const [tx, ty] = terminalPoint(p, term, circuit.chips);
       const d = Math.hypot(pt[0] - tx, pt[1] - ty);
       if (d <= termR && d < bestD) { best = { kind: 'terminal', part: p.id, term }; bestD = d; }
     }
@@ -145,7 +146,7 @@ export function hitTest(circuit, pt, k = 1, selWire = null) {
     if (best) return best;
   }
   for (const p of parts) {
-    const def = PARTS[p.type];
+    const def = partInfo(p, circuit.chips);
     if (!def.lever) continue;
     const r = def.leverRect ? grow(def.leverRect, k) : lever;
     const [x, y] = toLocal(p, pt);
@@ -153,7 +154,8 @@ export function hitTest(circuit, pt, k = 1, selWire = null) {
   }
   for (const p of parts) {
     if (p.type === 'node') continue; // 连接点没有本体，只有端点
-    const b = PARTS[p.type].body ? grow(PARTS[p.type].body, k) : body;
+    const info = partInfo(p, circuit.chips);
+    const b = info.body ? grow(info.body, k) : body;
     const [x, y] = toLocal(p, pt);
     if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1) return { kind: 'part', id: p.id };
   }
