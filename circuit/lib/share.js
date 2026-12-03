@@ -17,7 +17,7 @@ const wireRow = w => {
   else if (w.via !== undefined) row.push(w.via);
   return row;
 };
-const defRow = d => [d.id, d.n, d.icon, d.color, d.pins.map(p => [p.part, p.term, p.side]), d.circuit.nextId,
+export const packDef = d => [d.id, d.n, d.icon, d.color, d.pins.map(p => [p.part, p.term, p.side]), d.circuit.nextId,
   d.circuit.parts.map(partRow), d.circuit.wires.map(wireRow)];
 
 // 紧凑格式：{ v, n: nextId, p: [[id, type, x, y, rot, params]], w: [[id, aPart, aTerm, bPart, bTerm, via?, r?]], k?: [defRow] }。
@@ -25,7 +25,7 @@ const defRow = d => [d.id, d.n, d.icon, d.color, d.pins.map(p => [p.part, p.term
 export function packCircuit(c) {
   const out = { v: VERSION, n: c.nextId, p: c.parts.map(partRow), w: c.wires.map(wireRow) };
   const defs = Object.values(usedDefs(c));
-  if (defs.length) out.k = defs.map(defRow);
+  if (defs.length) out.k = defs.map(packDef);
   return out;
 }
 

@@ -1,5 +1,8 @@
 // 「我的芯片」库：定义数组 + 只因被嵌套才存着的隐藏定义 id。编号 next 只增不减。
 import { collectDefs } from './chips.js';
+import { packDef, unpackDefs } from './share.js';
+
+export const LIBRARY_KEY = 'circuit.chips.v1';
 
 export function emptyLibrary() {
   return { next: 1, chips: [], hidden: [] };
@@ -40,4 +43,36 @@ export function removeChip(lib, id) {
   const chips = lib.chips.filter(d => keep.has(d.id));
   const hidden = [...new Set([...lib.hidden.filter(h => keep.has(h)), ...(keep.has(id) ? [id] : [])])];
   return { next: lib.next, chips, hidden };
+}
+
+const isInt = v => Number.isInteger(v);
+
+// 读失败、格式不对、任一定义不合法：都当空库，不报错。
+export function loadLibrary(storage) {
+  try {
+    const text = storage?.getItem(LIBRARY_KEY);
+    if (typeof text !== 'string') return emptyLibrary();
+    const obj = JSON.parse(text);
+    if (!obj || typeof obj !== 'object' || !isInt(obj.next) || obj.next < 1 || !Array.isArray(obj.chips) || !Array.isArray(obj.hidden)) {
+      return emptyLibrary();
+    }
+    const defs = unpackDefs(obj.chips.map(packDef));
+    if (!defs) return emptyLibrary();
+    const chips = obj.chips.map(d => defs[d.id]);
+    const hidden = [...new Set(obj.hidden.filter(id => typeof id === 'string' && Object.hasOwn(defs, id)))];
+    const next = Math.max(obj.next, ...chips.map(d => d.n + 1));
+    return { next, chips, hidden };
+  } catch {
+    return emptyLibrary();
+  }
+}
+
+export function saveLibrary(storage, lib) {
+  try {
+    if (!storage) return false;
+    storage.setItem(LIBRARY_KEY, JSON.stringify({ next: lib.next, chips: lib.chips, hidden: lib.hidden }));
+    return true;
+  } catch {
+    return false;
+  }
 }
