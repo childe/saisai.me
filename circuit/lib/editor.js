@@ -5,7 +5,7 @@ import {
 } from './circuit.js';
 import { wirePoints, nearestOnRoute } from './geometry.js';
 import { createDamage, repair } from './damage.js';
-import { settle, tick } from './engine.js';
+import { settleCircuit as settle, tickCircuit as tick, remapState } from './chips.js';
 import { createRelays } from './relay.js';
 import { TASKS, evaluateTask, remainingPalette } from './tasks.js';
 
@@ -64,15 +64,18 @@ function withSpace(state, space, extra = {}) {
 }
 
 // 提交一次电路改动：推入撤销栈（coalesce 时不推），然后 settle。
-function commit(state, circuit, { coalesce = false, extra = {}, damage } = {}) {
+// 撤销栈条目 { circuit, idMap }：idMap 是撤销这一步时迁移运行状态用的映射（打包、拆开才有）。
+// idMap：这一步本身的 id 映射，settle 前先把运行状态迁过去；undoMap：撤销时用的反向映射。
+function commit(state, circuit, { coalesce = false, extra = {}, damage, idMap = null, undoMap = null } = {}) {
   const space = activeSpace(state);
   if (circuit === space.circuit) return state;
   let history = space.history;
   if (!coalesce) {
-    history = [...history, space.circuit];
+    history = [...history, { circuit: space.circuit, idMap: undoMap }];
     if (history.length > HISTORY_MAX) history = history.slice(history.length - HISTORY_MAX);
   }
-  const ws = settle(circuit, damage ?? space.damage, space.relays, space.caps);
+  const st = remapState({ damage: damage ?? space.damage, relays: space.relays, caps: space.caps }, idMap);
+  const ws = settle(circuit, st.damage, st.relays, st.caps);
   return withSpace(state, { ...space, ...ws, history }, extra);
 }
 
@@ -207,11 +210,13 @@ export function reduce(state, action) {
     }
     case 'undo': {
       if (!space.history.length) return state;
-      const snap = space.history[space.history.length - 1];
+      const entry = space.history[space.history.length - 1];
+      const snap = entry.circuit;
       // 按钮不跟着撤销走：恢复出来的快照里一律是松开的
       const released = releaseButtons(snap.parts);
       const restored = { ...snap, parts: released, rev: c.rev + 1, topoRev: c.topoRev + 1, nextId: Math.max(snap.nextId, c.nextId) };
-      const ws = settle(restored, space.damage, space.relays, space.caps);
+      const st = remapState({ damage: space.damage, relays: space.relays, caps: space.caps }, entry.idMap);
+      const ws = settle(restored, st.damage, st.relays, st.caps);
       return withSpace(state, { ...space, ...ws, history: space.history.slice(0, -1) }, { selection: null });
     }
     case 'askClear':
@@ -223,7 +228,7 @@ export function reduce(state, action) {
       if (task) return restartTask(state, space, task);
       const base = createCircuit();
       const fresh = { ...base, rev: c.rev + 1, topoRev: c.topoRev + 1, nextId: Math.max(base.nextId, c.nextId) };
-      const history = [...space.history, c].slice(-HISTORY_MAX);
+      const history = [...space.history, { circuit: c, idMap: null }].slice(-HISTORY_MAX);
       return withSpace(state, { ...space, ...settle(fresh, createDamage(), createRelays()), history }, { confirmClear: false, selection: null });
     }
     case 'loadShared': {

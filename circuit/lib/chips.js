@@ -1,6 +1,7 @@
 // 芯片适配层：编辑电路（含芯片实例）→ 运行电路（只有普通零件）。求解、损坏、继电器、电容都在展开后的电路上进行。
 import { partInfo } from './chip-shape.js';
 import { terminalPoint, rotatePoint } from './geometry.js';
+import { settle, tick } from './engine.js';
 
 // 芯片里不许放「要操作或要看」的零件。
 export const FORBIDDEN_IN_CHIP = new Set([
@@ -161,4 +162,35 @@ export function chipBudget(circuit) {
   if (parts > CHIP_LIMITS.parts) return { ok: false, reason: 'parts' };
   if (wires > CHIP_LIMITS.wires) return { ok: false, reason: 'wires' };
   return { ok: true };
+}
+
+// 运行状态按 id 前缀改名：idMap = [[旧前缀, 新前缀], ...]，取第一个匹配的。
+export function remapState(st, idMap) {
+  if (!idMap || !idMap.length) return st;
+  const rename = k => {
+    for (const [from, to] of idMap) {
+      if (k === from || k.startsWith(`${from}/`)) return to + k.slice(from.length);
+    }
+    return k;
+  };
+  const rec = r => (r ? Object.fromEntries(Object.entries(r).map(([k, v]) => [rename(k), v])) : r);
+  const out = { ...st };
+  if (st.damage) out.damage = { ...st.damage, broken: rec(st.damage.broken), hold: rec(st.damage.hold), alarm: rec(st.damage.alarm) };
+  if (st.relays) out.relays = { ...st.relays, on: rec(st.relays.on), hold: rec(st.relays.hold) };
+  if (st.caps) out.caps = { ...st.caps, v: rec(st.caps.v) };
+  return out;
+}
+
+// 编辑器用的 settle：有芯片时在展开后的电路上解，结果里的 circuit 换回编辑电路。
+export function settleCircuit(circuit, damage, relays, caps) {
+  if (!hasChip(circuit)) return settle(circuit, damage, relays, caps);
+  return { ...settle(expand(circuit), damage, relays, caps), circuit };
+}
+
+export function tickCircuit(ws, dt) {
+  if (!hasChip(ws.circuit)) return tick(ws, dt);
+  const inner = { ...ws, circuit: expand(ws.circuit) };
+  const out = tick(inner, dt);
+  if (out === inner) return ws;
+  return { ...out, circuit: ws.circuit };
 }
