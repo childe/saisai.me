@@ -76,3 +76,9 @@ export async function assertSameSolve(flat, chipped, idOf = id => id, opts = {})
   }
   return { a, b };
 }
+
+// 按 idMap 前缀改名一个展开后的 id（和 remapState 同一规则）。
+export const byMap = idMap => id => {
+  for (const [from, to] of idMap) if (id === from || id.startsWith(`${from}/`)) return to + id.slice(from.length);
+  return id;
+};
