@@ -79,3 +79,86 @@ export function expand(circuit) {
   cache.set(circuit, out);
   return out;
 }
+
+// 规模上限：嵌套深度、展开后零件数、导线数（不含 junction 导线）。
+export const CHIP_LIMITS = Object.freeze({ depth: 8, parts: 2000, wires: 4000 });
+
+const refsOf = def => (def?.circuit?.parts ?? []).filter(p => p.type === 'chip').map(p => p.params?.ref);
+
+// 定义表里沿芯片零件的 ref 有没有环（悬空 ref 不算）。
+export function hasCycle(chips) {
+  const state = new Map(); // 1：正在走，2：走完
+  const visit = id => {
+    const s = state.get(id);
+    if (s === 1) return true;
+    if (s === 2 || !Object.hasOwn(chips ?? {}, id)) return false;
+    state.set(id, 1);
+    for (const r of refsOf(chips[id])) if (visit(r)) return true;
+    state.set(id, 2);
+    return false;
+  };
+  return Object.keys(chips ?? {}).some(visit);
+}
+
+// ref 以及它直接、间接引用的所有定义；缺任何一个返回 null。
+export function collectDefs(chips, ref) {
+  const out = {};
+  const todo = [ref];
+  while (todo.length) {
+    const id = todo.pop();
+    if (Object.hasOwn(out, id)) continue;
+    if (!chips || !Object.hasOwn(chips, id)) return null;
+    out[id] = chips[id];
+    todo.push(...refsOf(chips[id]));
+  }
+  return out;
+}
+
+// 顶层芯片实例用到的定义闭包；缺的定义跳过。
+export function usedDefs(circuit) {
+  const out = {};
+  for (const p of circuit.parts) {
+    if (p.type !== 'chip') continue;
+    const defs = collectDefs(circuit.chips, p.params?.ref);
+    if (defs) Object.assign(out, defs);
+  }
+  return out;
+}
+
+// 不展开，按定义表自底向上算深度和规模。
+export function chipBudget(circuit) {
+  const chips = circuit.chips ?? {};
+  const tops = circuit.parts.filter(p => p.type === 'chip');
+  for (const p of tops) if (!collectDefs(chips, p.params?.ref)) return { ok: false, reason: 'missing' };
+  if (!tops.length) return { ok: true };
+  const used = {};
+  for (const p of tops) Object.assign(used, collectDefs(chips, p.params.ref));
+  if (hasCycle(used)) return { ok: false, reason: 'cycle' };
+  const memo = new Map();
+  const measure = id => {
+    if (memo.has(id)) return memo.get(id);
+    const c = chips[id].circuit;
+    const m = { depth: 1, parts: 0, wires: c.wires.length };
+    for (const q of c.parts) {
+      if (q.type !== 'chip') { m.parts += 1; continue; }
+      const s = measure(q.params.ref);
+      m.depth = Math.max(m.depth, s.depth + 1);
+      m.parts += s.parts;
+      m.wires += s.wires;
+    }
+    memo.set(id, m);
+    return m;
+  };
+  let depth = 0, parts = 0, wires = circuit.wires?.length ?? 0;
+  for (const p of circuit.parts) {
+    if (p.type !== 'chip') { parts += 1; continue; }
+    const s = measure(p.params.ref);
+    depth = Math.max(depth, s.depth);
+    parts += s.parts;
+    wires += s.wires;
+  }
+  if (depth > CHIP_LIMITS.depth) return { ok: false, reason: 'depth' };
+  if (parts > CHIP_LIMITS.parts) return { ok: false, reason: 'parts' };
+  if (wires > CHIP_LIMITS.wires) return { ok: false, reason: 'wires' };
+  return { ok: true };
+}
