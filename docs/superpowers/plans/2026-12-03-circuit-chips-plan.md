@@ -33,6 +33,8 @@
 3. **展开后内部零件的坐标碰巧落在外部零件的接线点上**：不能凭空多出连接。→ Task 2 `inner parts never junction with outer parts`。
 4. **拆开时内部零件超出画布、或落到别的零件接线点上**：拒绝并提示，电路和历史都不变。→ Task 6 `unpack refuses off-board and clashes`。
 5. **从库里删掉芯片后，作品里已放的同款芯片**：照常显示、求解、撤销（作品自带 `chips` 表）。→ Task 7 `deleting from library keeps placed chips working`。
+6. **芯片引脚靠「同一格点」连着外部接线点，没有导线，然后拆开**：引脚消失后这条连接不能丢。期望：拆开时补一根显式导线，求解结果不变，撤销后回到原状态。→ Task 6 `unpack keeps pin junctions as wires`、Task 7 `unpack and undo keep a pin-junction circuit running`。
+7. **框选只要求零件中心在框内，接线点可能在框外**（窄框框住电阻中心，电阻端点和整条导线都在框外）：引脚分边仍要有确定结果。→ Task 5 `pins: terminal outside a narrow box still gets a side`。
 
 ---
 
@@ -199,7 +201,7 @@
 
 引脚规则（spec「打包」第 3 条，逐条落实）：
 - 穿框导线 = 一端零件在 `inside`、另一端不在。同一接线点（`part.term`）多根穿框导线只算一个引脚，用 `circuit.wires` 里最前的那根定边和交点。
-- 交点：`wirePoints` 的折线从框内一端往外走，**第一次**离开闭矩形的那一点（在边界上）。交点落在哪条边就是哪一边；落在角上时按 左 > 右 > 上 > 下 取第一个包含该角的边。
+- 交点：取辅助折线 `[框内零件中心, ...wirePoints(从框内一端到框外一端), 框外零件中心]`，从起点往后走，**第一次**离开闭矩形的那一点（在边界上，即折线从闭矩形内走到矩形外的那一段与边界的交点）。起点按 `partsInRect` 的定义一定在闭矩形内，终点一定在矩形外，所以交点总存在——包括接线点本身在框外、整条导线都在框外的情况（窄框只框住零件中心），以及框外零件的接线点落进框内的情况。框内零件是芯片实例时同样用它的中心。交点落在哪条边就是哪一边；落在角上时按 左 > 右 > 上 > 下 取第一个包含该角的边。
 - 每边内排序：左右边按 `at[1]` 升序，上下边按 `at[0]` 升序；相同时按 零件 id、接线点名 字典序。引脚顺序 = 左、右、上、下 四边拼接。
 
 检查顺序：`empty` → `forbidden`（第一个按 `circuit.parts` 顺序的禁止零件）→ `noPins` → `junction`（框内零件的接线点和框外零件的接线点在同一格点）→ `pinClash`（新芯片放下后某个引脚和框外零件接线点在同一格点，但它们之间没有穿框导线对应）→ `tooBig`（打包后电路的 `chipBudget` 不通过）。
@@ -217,6 +219,7 @@
   - `pins: route leaving twice uses the first exit`：导线 `via` 先从右边出框、再绕回从上边出 → 这根属于右边。
   - `pins: corner exit prefers left`：交点正好在左上角 → `side === 'l'`。
   - `pins: equal coordinates sort by part id then term`。
+  - `pins: terminal outside a narrow box still gets a side`：电阻中心 `(10,10)`、`rot = 0`，框 `[9,9]–[11,11]`，右端点 `(12,10)` 用导线向右连框外电池（整条导线在框外）→ 引脚 `side === 'r'`、`at` 为 `[11, 10]`；同一电阻 `rot = 1`、端点 `(10,12)` 向下连 → `side === 'b'`；框内是芯片实例、它的引脚在框外时同理有确定的边。三种情况打包后 `assertSameSolve` 与打包前一致。
   - `pins: multiple wires on one terminal use the earliest wire`：同一接线点两根穿框导线分别从左、右出框，`circuit.wires` 里靠前的从右出 → `side === 'r'`。
   - `pack rejects empty, forbidden and pinless boxes`：空框 → `'empty'`；框内有灯 → `'forbidden'`，`packMessage` 为「把小灯泡移到框外」；框内电阻没连外面 → `'noPins'`。
   - `pack rejects terminals touching across the box`：框内电阻端点与框外电池端点同格点、无导线 → `'junction'`（Review Focus 1）。
@@ -241,12 +244,14 @@
 - Test: `circuit/test/unpack.test.js`
 
 **Interfaces:**
+- Consumes: `junctionPairs`（Task 2）、`rotatePoint`、`BOARD`。
 - Produces: `unpackChip(circuit, instId) -> { circuit, idMap } | { error: { ok: false, reason: 'missing' | 'offBoard' | 'clash' } }`。
 
 规则：
 - 内部零件坐标 `[I.x, I.y] + rotatePoint([q.x, q.y], I.rot)`，`rot = (q.rot + I.rot) % 4`；`via` 同样变换。任一零件中心或 `via` 点超出 `[0, BOARD.w] × [0, BOARD.h]` → `'offBoard'`。
 - 内部零件 id 在画布上没被占用就保留，被占用就用 `p${nextId++}` 重新分配；内部导线 id 同理用 `w${nextId++}`。最后 `nextId = max(nextId, 所有保留 id 的数字 + 1)`（分享校验要求 id 数字 < `nextId`）。
 - 连到实例引脚 `k` 的外部导线改接 `pins[k-1]` 对应的新 id 接线点，`via` 不动。
+- 引脚的「同一格点」连接：拆开前对输入电路调 `junctionPairs`，取一端是实例 `I` 引脚 `k` 的每一对（另一端是别的零件接线点或别的芯片引脚），拆开后补一根显式导线：一端是 `pins[k-1]` 对应的新 id 接线点，另一端不变；id 用 `w${nextId++}`，不带 `r`、不带 `via`（和隐含导线一样用 `R_WIRE`，电阻不变）。不补这根线，引脚消失、内部接线点还原到别处，这条连接就断了；`clash` 检查看不到这种丢失。
 - 拆开后的零件接线点与画布上原有零件的接线点在同一格点，且拆开前没有对应连接 → `'clash'`（Review Focus 4）。
 - `chips` 表保留（内部嵌套的芯片实例还要用）；`rev`、`topoRev` 加 1。
 - `idMap = [[`${I}/${q}`, newId(q)] for 每个内部零件]`（内部芯片实例的前缀映射会带上它更深的零件）。
@@ -256,6 +261,7 @@
   - `unpack follows rotation`：实例 `rot = 1` 拆开后内部零件 `rot` 加 1，坐标是旋转后的。
   - `unpack reassigns clashing ids and bumps nextId`：画布上已有 `p4`，内部也有 `p4` → 新 id 为 `p${old nextId}`，`idMap` 有 `['p9/p4', 'p<new>']`；结果 `nextId` 大于所有 id 数字。
   - `unpack refuses off-board and clashes`：实例挪到 `(1, 1)` → `'offBoard'`；内部零件会落在别的零件接线点上 → `'clash'`；两种情况输入电路原样不变。
+  - `unpack keeps pin junctions as wires`：芯片引脚 `'1'` 与外部电池 `p` 端在同一格点、没有导线（自由模式拖动芯片即可出现），拆开后多出一根连 `pins[0]` 新 id 接线点和电池 `p` 端的导线、没有 `r`；`assertSameSolve` 与拆开前一致（按 `idMap` 映射）；同一芯片两个引脚分别靠重合连到两个外部零件时补两根。
   - `unpack one level of a nested chip`：拆外层后，画布上出现内层芯片实例，`chips` 表仍含内层定义。
 
 - [ ] **Step 2:** 运行 → FAIL。
@@ -294,6 +300,7 @@
 - [ ] **Step 1: 写失败的测试** `editor-chips.test.js`：
   - `pack then undo restores the circuit`：打包后画布上出现 1 个 `chip` 零件，库 `visibleChips` 长度 1、`next === 2`；`undo` 后零件和导线与打包前 `deepEqual`。
   - `state survives pack, unpack, undo, undo`：电容已充到 >1 V、继电器已自锁（用 `relayCircuit` 的写法加自锁线）、保险丝已熔断；依次 `pack → unpack → undo → undo`，每一步后按当前 id 读出的电容电压（误差 1e-6）、继电器吸合、熔断都和第一步前一致。
+  - `unpack and undo keep a pin-junction circuit running`：电池与芯片引脚只靠同一格点连接、芯片内有已充电电容；`unpack` 后电容电压（按新 id，误差 1e-6）和芯片内电阻电流不变，`undo` 后电路与拆开前 `deepEqual`，电容电压仍一致。
   - `placed chips start from the initial state`：从库拖出同一芯片的新实例，它内部的电容 `caps.v` 没有记录、继电器未吸合。
   - `failed box keeps boxing and shows a notice`：框里有开关 → `boxing === true`、`notice.text === '把开关移到框外'`；再失败一次 `notice.seq` 增加。
   - `chip numbers increase and never repeat`：打包两次 → `n` 为 1、2；删掉芯片 1 后再打包 → `n === 3`。
