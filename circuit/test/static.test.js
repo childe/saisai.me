@@ -26,9 +26,11 @@ test('every relative import resolves and nothing is fetched from the network', (
   const sub = d => fs.readdirSync(path.join(root, d), { withFileTypes: true })
     .flatMap(e => (e.isDirectory() ? sub(`${d}/${e.name}`) : [`${d}/${e.name}`]));
   const files = ['app.js', 'view.js', 'sound.js', ...sub('lib')].filter(f => fs.existsSync(path.join(root, f)));
+  // 只有入口和「我的芯片」库可以碰浏览器存储。
+  const storageOk = new Set(['app.js', 'lib/library.js']);
   for (const f of files) {
     const src = read(f);
-    assert.doesNotMatch(src, /https?:\/\/|localStorage|indexedDB/, f);
+    assert.doesNotMatch(src, storageOk.has(f) ? /https?:\/\/|indexedDB/ : /https?:\/\/|localStorage|indexedDB/, f);
     for (const [, spec] of src.matchAll(/from\s+'(\.[^']+)'/g))
       assert.ok(fs.existsSync(path.join(root, path.dirname(f), spec)), `${f} -> ${spec}`);
   }

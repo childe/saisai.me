@@ -431,3 +431,9 @@ body {
 .chip-view-note { margin: 0; font-size: 0.85rem; color: #7a6a58; text-align: center; }
 .box-rect { fill: rgba(255, 183, 3, 0.12); stroke: var(--accent); stroke-width: 4; stroke-dasharray: 14 10; pointer-events: none; }
 .stage.boxing #board { cursor: crosshair; }
+/* 窄屏（手机竖屏）：顶栏按钮多了一个「做芯片」，放不下就换行，不出横向滚动。 */
+@media (max-width: 760px) {
+  .topbar { flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+  .topbar h1 { font-size: 1.1rem; }
+}
+.part-art.chip text { pointer-events: none; }
