@@ -144,7 +144,7 @@ test('pack rejects empty, forbidden and pinless boxes', () => {
   assert.equal(packMessage(lamp, f), '把小灯泡移到框外');
   const alone = makeCircuit({ parts: [['p1', 'resistor', 20, 10]] });
   assert.equal(checkPack(alone, box(17, 7, 23, 13)).reason, 'noPins');
-  assert.equal(packMessage(alone, { reason: 'noPins' }), '框里的零件要用导线连到框外，才有引脚');
+  assert.equal(packMessage(alone, { reason: 'noPins' }), '芯片还没有引脚：用导线连到框外，或者点框里的接线点');
   assert.equal(packMessage(alone, { reason: 'empty' }), '框里没有零件');
   assert.ok(packChip(alone, box(17, 7, 23, 13), META).error);
 });
@@ -286,4 +286,41 @@ test('pack rejects a pin landing on an outer terminal it is already wired to', (
   const f = checkPack(c, box(9, 9, 15, 11));
   assert.equal(f.ok, false, JSON.stringify(f));
   assert.equal(packChip(c, box(9, 9, 15, 11), META).error?.ok, false);
+});
+
+// ---------- 打包时点选的引脚（extra） ----------
+const pinKeys = pins => pins.map(p => `${p.part}.${p.term}:${p.side}`);
+
+test('extra pin: a terminal with no outside wire becomes a pin on the nearest side', () => {
+  const c = series();
+  const rect = box(17, 7, 33, 13);
+  const pins = findPins(c, partsInRect(c, rect), rect, [{ part: 'p2', term: 'b' }]);
+  // p2.b 在 (22,10)：离上边、下边都是 3，平手按 左 > 右 > 上 > 下 取上边。
+  assert.deepEqual(pinKeys(pins), ['p3.b:r', 'p2.b:t', 'p2.a:b']);
+  assert.deepEqual(pins.find(p => p.part === 'p2' && p.term === 'b').at, [22, 7]);
+});
+
+test('extra pin: duplicates of auto pins, outside parts and bad terminals are ignored', () => {
+  const c = series();
+  const rect = box(17, 7, 33, 13);
+  const extra = [{ part: 'p2', term: 'a' }, { part: 'p1', term: 'p' }, { part: 'p3', term: 'zz' }, { part: 'p2', term: 'b' }, { part: 'p2', term: 'b' }];
+  assert.deepEqual(pinKeys(findPins(c, partsInRect(c, rect), rect, extra)), ['p3.b:r', 'p2.b:t', 'p2.a:b']);
+});
+
+test('extra pin: a box with no crossing wire can be packed when a pin is picked', async () => {
+  const c = makeCircuit({ parts: [['p1', 'resistor', 20, 10]], wires: [] });
+  const rect = box(17, 7, 23, 13);
+  assert.equal(checkPack(c, rect).reason, 'noPins');
+  const k = packChip(c, rect, META, [{ part: 'p1', term: 'b' }]);
+  assert.ok(!k.error, JSON.stringify(k.error));
+  assert.deepEqual(k.def.pins, [{ part: 'p1', term: 'b', side: 'r' }]);
+});
+
+test('extra pin: packing with a picked pin keeps the circuit behaviour', async () => {
+  const c = series();
+  const rect = box(17, 7, 33, 13);
+  const k = packChip(c, rect, META, [{ part: 'p2', term: 'b' }]);
+  assert.ok(!k.error, JSON.stringify(k.error));
+  assert.equal(k.def.pins.length, 3);
+  await assertSameSolve(c, k.circuit, byMap(k.idMap));
 });

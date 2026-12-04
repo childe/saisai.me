@@ -397,7 +397,7 @@ body {
   padding: 0;
   cursor: pointer;
 }
-#packBox, #chipView {
+#chipView {
   position: absolute;
   inset: 0;
   background: rgba(58, 46, 37, 0.25);
@@ -405,6 +405,21 @@ body {
   align-items: center;
   justify-content: center;
 }
+/* 打包面板贴在底部，不挡画布：框里的接线点还要能点。 */
+#packBox {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 12px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+#packBox .pack-box { pointer-events: auto; padding: 12px 16px; box-shadow: 0 4px 16px rgba(58, 46, 37, 0.2); }
+.pack-box .pack-hint { font-size: 0.95rem; margin: -6px 0 10px; }
+.pin-pick { fill: #fff; stroke: var(--accent); stroke-width: 4; cursor: pointer; }
+.pin-pick.on { fill: var(--accent); }
+.pin-pick.auto { fill: #9a8a74; stroke: #9a8a74; cursor: default; }
 #packBox[hidden], #chipView[hidden] { display: none; }
 .pack-box .pick-row { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 0 0 12px; max-width: min(84vw, 420px); }
 .pack-box .pick { min-width: 44px; padding: 0 6px; font-size: 1.3rem; }

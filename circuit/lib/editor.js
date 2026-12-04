@@ -6,7 +6,7 @@ import {
 import { wirePoints, nearestOnRoute } from './geometry.js';
 import { createDamage, repair } from './damage.js';
 import { settleCircuit as settle, tickCircuit as tick, remapState, chipBudget, collectDefs } from './chips.js';
-import { checkPack, packChip, unpackChip, packMessage } from './pack.js';
+import { checkPack, packChip, unpackChip, packMessage, pinCandidates } from './pack.js';
 import { emptyLibrary, libraryDefs, addDefs, removeChip } from './library.js';
 import { createRelays } from './relay.js';
 import { TASKS, evaluateTask, remainingPalette } from './tasks.js';
@@ -288,12 +288,24 @@ export function reduce(state, action) {
     case 'boxDrawn': {
       if (state.mode !== 'free' || !state.boxing || !action.rect) return state;
       const check = checkPack(c, action.rect);
-      if (!check.ok) return withNotice({ ...state, packDraft: null }, packMessage(c, check));
-      return { ...state, packDraft: { rect: action.rect, n: state.library.next } };
+      // 没有穿框导线也先打开面板：玩家可以点框里的接线点加引脚。
+      if (!check.ok && check.reason !== 'noPins') return withNotice({ ...state, packDraft: null }, packMessage(c, check));
+      return { ...state, packDraft: { rect: action.rect, n: state.library.next, extra: [] } };
+    }
+    case 'togglePin': {
+      const d = state.packDraft;
+      if (state.mode !== 'free' || !d) return state;
+      const cand = pinCandidates(c, d.rect).find(p => p.part === action.part && p.term === action.term);
+      if (!cand || cand.auto) return state;
+      const has = d.extra.some(p => p.part === action.part && p.term === action.term);
+      const extra = has
+        ? d.extra.filter(p => !(p.part === action.part && p.term === action.term))
+        : [...d.extra, { part: action.part, term: action.term }];
+      return { ...state, packDraft: { ...d, extra } };
     }
     case 'pack': {
       if (state.mode !== 'free' || !state.packDraft || typeof action.id !== 'string') return state;
-      const r = packChip(c, state.packDraft.rect, { id: action.id, n: state.library.next, icon: action.icon ?? 0, color: action.color ?? 0 });
+      const r = packChip(c, state.packDraft.rect, { id: action.id, n: state.library.next, icon: action.icon ?? 0, color: action.color ?? 0 }, state.packDraft.extra ?? []);
       if (r.error) return withNotice(state, packMessage(c, r.error));
       const library = addDefs(state.library, collectDefs(r.circuit.chips, action.id), action.id);
       return commit(state, r.circuit, {

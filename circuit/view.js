@@ -205,8 +205,9 @@ export function chipPanelHtml(state, p, def) {
 }
 
 // 打包前选图标、颜色的小面板。
-export function packBoxHtml(draft, icon = 0, color = 0) {
-  return `<div class="confirm-box pack-box"><p>芯片 ${draft.n}</p>` +
+export function packBoxHtml(draft, icon = 0, color = 0, pins = null) {
+  const hint = pins === null ? '' : `<p class="pack-hint">引脚 ${pins} 个。点框里的空心圆圈，可以多加引脚</p>`;
+  return `<div class="confirm-box pack-box"><p>芯片 ${draft.n}</p>${hint}` +
     `<div class="pick-row">${CHIP_ICONS.map((ic, i) => `<button class="btn pick${i === icon ? ' on' : ''}" data-icon="${i}">${ic}</button>`).join('')}</div>` +
     `<div class="pick-row">${CHIP_COLORS.map((c, i) => `<button class="btn pick swatch${i === color ? ' on' : ''}" data-color="${i}" style="background:${c}" aria-label="颜色 ${i + 1}"></button>`).join('')}</div>` +
     '<div class="confirm-actions"><button class="btn on" data-pack="ok">确定</button><button class="btn" data-pack="cancel">取消</button></div></div>';
@@ -220,7 +221,7 @@ function renderPackBox(dom, state) {
   if (!draft) { packKey = null; return; }
   if (packKey === draft) return;
   packKey = draft;
-  dom.packBox.innerHTML = packBoxHtml(draft, dom.packPick?.icon ?? 0, dom.packPick?.color ?? 0);
+  dom.packBox.innerHTML = packBoxHtml(draft, dom.packPick?.icon ?? 0, dom.packPick?.color ?? 0, dom.packPins?.() ?? null);
 }
 
 let peekKey = '';

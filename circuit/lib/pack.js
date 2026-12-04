@@ -46,7 +46,31 @@ const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 // 穿框导线：一端零件在 inside、另一端不在。
 const crossing = (w, inside) => inside.has(w.a.part) !== inside.has(w.b.part);
 
-export function findPins(circuit, inside, rect) {
+// 离接线点最近的框边（平手按 左 > 右 > 上 > 下），返回边和接线点在这条边上的投影点。
+function nearestSide(r, [x, y]) {
+  const cands = [['l', x - r.x0, [r.x0, y]], ['r', r.x1 - x, [r.x1, y]], ['t', y - r.y0, [x, r.y0]], ['b', r.y1 - y, [x, r.y1]]];
+  let best = cands[0];
+  for (const c of cands) if (c[1] < best[1] - EPS) best = c;
+  return { side: best[0], at: best[2] };
+}
+
+// 打包时可以点选成引脚的接线点：框里零件的全部接线点，去掉已经自动成为引脚的。
+export function pinCandidates(circuit, rect) {
+  const r = normRect(rect);
+  const inside = partsInRect(circuit, r);
+  const auto = new Set(findPins(circuit, inside, r).map(p => `${p.part}.${p.term}`));
+  const out = [];
+  for (const p of circuit.parts) {
+    if (!inside.has(p.id)) continue;
+    for (const term of partInfo(p, circuit.chips).terms) {
+      out.push({ part: p.id, term, at: terminalPoint(p, term, circuit.chips), auto: auto.has(`${p.id}.${term}`) });
+    }
+  }
+  return out;
+}
+
+// extra：玩家点选的接线点 [{part, term}]。没有导线穿框也能成为引脚，画在离它最近的框边上。
+export function findPins(circuit, inside, rect, extra = []) {
   const r = normRect(rect);
   const byId = new Map(circuit.parts.map(p => [p.id, p]));
   const seen = new Set();
@@ -69,6 +93,14 @@ export function findPins(circuit, inside, rect) {
     }
     if (!at) continue; // 不会发生：框外零件中心一定在矩形外
     pins.push({ part: inner.part, term: inner.term, side: sideOf(r, at), at });
+  }
+  for (const e of extra) {
+    const p = byId.get(e?.part);
+    if (!p || !inside.has(p.id) || !partInfo(p, circuit.chips).terms.includes(e.term)) continue;
+    const key = `${e.part}.${e.term}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    pins.push({ part: e.part, term: e.term, ...nearestSide(r, terminalPoint(p, e.term, circuit.chips)) });
   }
   pins.sort((p, q) => SIDE_ORDER[p.side] - SIDE_ORDER[q.side]
     || (p.side === 'l' || p.side === 'r' ? p.at[1] - q.at[1] : p.at[0] - q.at[0])
@@ -120,13 +152,13 @@ function build(circuit, r, inside, pins, { id, n, icon, color }) {
   return { circuit: out, def, inst, idMap };
 }
 
-export function checkPack(circuit, rect) {
+export function checkPack(circuit, rect, extra = []) {
   const r = normRect(rect);
   const inside = partsInRect(circuit, r);
   if (!inside.size) return { ok: false, reason: 'empty' };
   const bad = circuit.parts.find(p => inside.has(p.id) && FORBIDDEN_IN_CHIP.has(p.type));
   if (bad) return { ok: false, reason: 'forbidden', part: bad.id };
-  const pins = findPins(circuit, inside, r);
+  const pins = findPins(circuit, inside, r, extra);
   if (!pins.length) return { ok: false, reason: 'noPins' };
   // 框里外的接线点叠在同一格点：打包后这条连接会丢。
   const outerAt = new Map();
@@ -160,8 +192,8 @@ export function checkPack(circuit, rect) {
   return { ok: true, inside, pins };
 }
 
-export function packChip(circuit, rect, meta) {
-  const check = checkPack(circuit, rect);
+export function packChip(circuit, rect, meta, extra = []) {
+  const check = checkPack(circuit, rect, extra);
   if (!check.ok) return { error: check };
   return build(circuit, normRect(rect), check.inside, check.pins, meta);
 }
@@ -174,7 +206,7 @@ const labelOf = (circuit, id) => {
 export function packMessage(circuit, fail) {
   switch (fail?.reason) {
     case 'empty': return '框里没有零件';
-    case 'noPins': return '框里的零件要用导线连到框外，才有引脚';
+    case 'noPins': return '芯片还没有引脚：用导线连到框外，或者点框里的接线点';
     case 'forbidden': return `把${labelOf(circuit, fail.part)}移到框外`;
     case 'junction': return `${labelOf(circuit, fail.part)}和${labelOf(circuit, fail.other)}的接线点叠在一起，先拉开再用导线连`;
     case 'pinClash': return '芯片的引脚会碰到别的接线点，先挪开一点';

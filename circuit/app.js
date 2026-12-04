@@ -9,6 +9,7 @@ import { taskListHtml, parseAnswer } from './lib/taskbar.js';
 import { encodeCircuit, decodeCircuit, shareUrl, codeFromHash, copyLink, canShare, shortLink, SHORTLINK_MAX } from './lib/share.js';
 import { loadLibrary, saveLibrary, libraryDefs } from './lib/library.js';
 import { chipMiniArt } from './lib/chip-art.js';
+import { pinCandidates } from './lib/pack.js';
 import { isTextEntry } from './lib/keys.js';
 import { HOME, fitView, clampView, viewBox, zoomAt, panBy, contentRect } from './lib/viewport.js';
 
@@ -40,6 +41,7 @@ const dom = {
   chipView: $('#chipView'),
   // 打包面板上选中的图标、颜色（下标）。
   packPick: { icon: 0, color: 0 },
+  packPins: () => pinPicks().filter(p => p.on).length,
 };
 const ghost = $('#ghost');
 
@@ -61,6 +63,7 @@ export function dispatch(action) {
   if (state.notice && state.notice.seq !== prev.notice?.seq) showToast(state.notice.text);
   board.closest('.stage')?.classList.toggle('boxing', !!state.boxing);
   if (!state.boxing && gesture?.box) { gesture = null; setOverlay(''); }
+  if (state.packDraft !== prev.packDraft) drawPinPicker();
   // 换模式、换关、重来一关：视野回到能看全电路的位置。
   const key = spaceKey(state);
   if (key !== lastSpaceKey) { lastSpaceKey = key; fitContent(); }
@@ -133,8 +136,41 @@ const circuit = () => activeSpace(state).circuit;
 // 手势在按下时锁定命中类型（gesture.hit.kind），移动中不改判。
 let gesture = null;
 
+// 清空叠加层时，打包面板还开着就留下引脚圆圈。
 function setOverlay(html) {
-  dom.overlay.innerHTML = html;
+  dom.overlay.innerHTML = html || pinPickerHtml();
+}
+
+// 打包面板打开时：画出框，框里的接线点画成圆圈。实心的是引脚（自动的不能取消），空心的点一下变成引脚。
+const PIN_PICK_R = 0.6;
+function pinPicks() {
+  const d = state.packDraft;
+  if (!d) return [];
+  const extra = new Set(d.extra.map(p => `${p.part}.${p.term}`));
+  return pinCandidates(circuit(), d.rect).map(p => ({ ...p, on: p.auto || extra.has(`${p.part}.${p.term}`) }));
+}
+function drawPinPicker() {
+  setOverlay('');
+}
+function pinPickerHtml() {
+  const d = state.packDraft;
+  if (!d) return '';
+  const { x0, y0, x1, y1 } = d.rect;
+  let html = `<rect class="box-rect" x="${Math.min(x0, x1) * GRID}" y="${Math.min(y0, y1) * GRID}" ` +
+    `width="${Math.abs(x1 - x0) * GRID}" height="${Math.abs(y1 - y0) * GRID}" rx="8"/>`;
+  for (const p of pinPicks()) {
+    const cls = p.auto ? 'pin-pick auto' : p.on ? 'pin-pick on' : 'pin-pick';
+    html += `<circle class="${cls}" cx="${p.at[0] * GRID}" cy="${p.at[1] * GRID}" r="${0.42 * GRID}"/>`;
+  }
+  return html;
+}
+function pickPinAt(g) {
+  let best = null, bestD = PIN_PICK_R;
+  for (const p of pinPicks()) {
+    const d = Math.hypot(p.at[0] - g[0], p.at[1] - g[1]);
+    if (d <= bestD) { best = p; bestD = d; }
+  }
+  return best;
 }
 
 const toPts = pts => pts.map(([x, y]) => `${x * GRID},${y * GRID}`).join(' ');
@@ -186,6 +222,13 @@ board.addEventListener('pointerdown', e => {
   }
   if (gesture || pinch || pointers.size > 2) return;
   const g = toGrid(e);
+  if (state.packDraft) {
+    // 打包面板打开时：点框里的接线点加或去掉引脚，别的点击不动电路。
+    const p = pickPinAt(g);
+    if (p && !p.auto) dispatch({ type: 'togglePin', part: p.part, term: p.term });
+    e.preventDefault();
+    return;
+  }
   if (state.boxing) {
     // 框选：按下记起点，移动时画虚线框，松开交给 boxDrawn。
     gesture = { id: e.pointerId, box: true, start: g, end: g, hit: null };

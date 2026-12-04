@@ -253,3 +253,25 @@ test('chip actions are ignored in task mode', () => {
   assert.equal(reduce(s, { type: 'placeChip', ref: 'kA', x: 10, y: 10 }), s);
   assert.equal(reduce(s, { type: 'boxDrawn', rect: BOX }), s);
 });
+
+test('togglePin: picked pins are added to the draft and used by pack', () => {
+  let s = play(load(series()), { type: 'startBox' }, { type: 'boxDrawn', rect: BOX });
+  assert.deepEqual(s.packDraft.extra, []);
+  s = reduce(s, { type: 'togglePin', part: 'p2', term: 'b' });
+  assert.deepEqual(s.packDraft.extra, [{ part: 'p2', term: 'b' }]);
+  // 自动引脚、框外零件不能点选
+  assert.equal(reduce(s, { type: 'togglePin', part: 'p2', term: 'a' }), s);
+  assert.equal(reduce(s, { type: 'togglePin', part: 'p1', term: 'p' }), s);
+  // 再点一下取消，再点回来
+  const off = reduce(s, { type: 'togglePin', part: 'p2', term: 'b' });
+  assert.deepEqual(off.packDraft.extra, []);
+  s = reduce(s, { type: 'pack', id: 'kT', icon: 0, color: 0 });
+  const def = free(s).circuit.chips.kT;
+  assert.equal(def.pins.length, 3);
+  assert.ok(def.pins.some(p => p.part === 'p2' && p.term === 'b'));
+});
+
+test('togglePin: ignored without a draft', () => {
+  const s = load(series());
+  assert.equal(reduce(s, { type: 'togglePin', part: 'p2', term: 'b' }), s);
+});
