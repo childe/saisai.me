@@ -64,7 +64,9 @@ function failed(circuit, bk, rk) {
 }
 
 // 画在同一格点上的端点看起来接在一起，也就当作接在一起：补一根看不见的导线。
+// 展开过芯片的电路（junctionsExplicit）已经把每一层的重合连接写成了导线，这里不再按坐标补。
 function junctionWires(circuit) {
+  if (circuit.junctionsExplicit) return [];
   const out = [];
   const byPoint = new Map();
   for (const p of circuit.parts) {

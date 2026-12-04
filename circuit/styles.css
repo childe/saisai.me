@@ -224,6 +224,7 @@ body {
   border: 2px solid #e8c35a;
   font-weight: bold;
   white-space: nowrap;
+  cursor: pointer;
 }
 #toast[hidden] { display: none; }
 #shareBtn[hidden] { display: none; }
@@ -372,3 +373,68 @@ body {
 .tasklist-body { display: flex; flex-direction: column; gap: 8px; }
 .tasklist-items { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .tasklist-items .btn { justify-content: flex-start; }
+
+/* 芯片 */
+#chipBtn[hidden] { display: none; }
+#chipBtn.on { background: var(--accent); color: #fff; }
+.chip-body { filter: drop-shadow(0 2px 0 rgba(58, 46, 37, 0.25)); }
+.chip-icon { font-size: 30px; }
+.chip-name { font-size: 18px; font-weight: bold; fill: #3a2e25; }
+.pin-no { font-size: 15px; font-weight: bold; fill: #3a2e25; }
+.pal-group { grid-column: 1 / -1; font-size: 0.85rem; font-weight: bold; color: #7a6a58; padding: 8px 4px 0; border-top: 2px dashed var(--line); margin-top: 4px; }
+.pal-item.chip svg { height: 40px; }
+.pal-del {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  background: #fff;
+  font-size: 0.9rem;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+}
+#packBox, #chipView {
+  position: absolute;
+  inset: 0;
+  background: rgba(58, 46, 37, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#packBox[hidden], #chipView[hidden] { display: none; }
+.pack-box .pick-row { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 0 0 12px; max-width: min(84vw, 420px); }
+.pack-box .pick { min-width: 44px; padding: 0 6px; font-size: 1.3rem; }
+.pack-box .pick.on { outline: 3px solid var(--accent); outline-offset: 1px; }
+.pack-box .swatch { width: 44px; }
+.chip-view-box {
+  background: var(--card);
+  border-radius: 18px;
+  border: 2px solid var(--line);
+  padding: 12px 16px;
+  width: min(92vw, 900px);
+  max-height: 90%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.chip-view-head { display: flex; align-items: center; gap: 8px; }
+.chip-view-head h2 { flex: 1; margin: 0; font-size: 1.1rem; text-align: center; }
+.chip-view-head [hidden] { visibility: hidden; display: inline-block; }
+.chip-view-body { flex: 1; min-height: 0; overflow: auto; }
+.chip-view-svg { width: 100%; height: auto; max-height: 60vh; display: block; }
+.chip-view-svg .peekable { cursor: pointer; }
+.chip-view-svg .pin-tag circle { fill: var(--accent); }
+.chip-view-svg .pin-tag .pin-no { fill: #fff; }
+.chip-view-note { margin: 0; font-size: 0.85rem; color: #7a6a58; text-align: center; }
+.box-rect { fill: rgba(255, 183, 3, 0.12); stroke: var(--accent); stroke-width: 4; stroke-dasharray: 14 10; pointer-events: none; }
+.stage.boxing #board { cursor: crosshair; }
+/* 窄屏（手机竖屏）：顶栏按钮多了一个「做芯片」，放不下就换行，不出横向滚动。 */
+@media (max-width: 760px) {
+  .topbar { flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+  .topbar h1 { font-size: 1.1rem; }
+}
+.part-art.chip text { pointer-events: none; }

@@ -1,0 +1,102 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { drawChip, chipViewSvg, chipMiniArt } from '../lib/chip-art.js';
+import { CHIP_ICONS } from '../lib/chip-shape.js';
+import { createEditor, reduce } from '../lib/editor.js';
+import { addDefs, emptyLibrary } from '../lib/library.js';
+import { paletteHtml, chipPanelHtml, packBoxHtml } from '../view.js';
+import { makeDef, makeCircuit, chipsOf, chipPart } from './chip-helpers.js';
+
+const inner = () => makeDef({
+  id: 'kInner', n: 1, icon: 2, color: 3,
+  pins: [['p2', 'a', 'l'], ['p2', 'b', 'r']], parts: [['p2', 'resistor', 0, 0]],
+});
+const outer = () => makeDef({
+  id: 'kOuter', n: 3, icon: 5, color: 1,
+  pins: [['p1', '1', 'l'], ['p4', 'com', 'r'], ['p4', 'no', 't']],
+  parts: [['p1', 'chip', -3, 0, 0, { ref: 'kInner' }], ['p4', 'relay', 3, 0]],
+  wires: [['p1.2', 'p4.x']],
+});
+const count = (s, re) => (s.match(re) || []).length;
+
+test('drawChip shows icon, number and pin labels', () => {
+  const def = outer();
+  const html = drawChip(chipPart('p9', 'kOuter', 0, 0), def, 'cartoon');
+  assert.ok(html.includes('芯片 3'));
+  assert.ok(html.includes(CHIP_ICONS[5]));
+  assert.equal(count(html, /class="pin-no"/g), def.pins.length);
+  assert.equal(count(html, /class="term"/g), def.pins.length);
+  assert.equal(drawChip(chipPart('p9', 'kOuter', 0, 0), def, 'symbol'), html);
+  // 转了之后文字反向转回
+  assert.match(drawChip(chipPart('p9', 'kOuter', 0, 0, 1), def, 'cartoon'), /rotate\(-90/);
+  assert.ok(drawChip(chipPart('p9', 'kGone', 0, 0), undefined, 'cartoon').includes('missing'));
+  assert.match(chipMiniArt(def), /^<svg viewBox=/);
+});
+
+test('chipViewSvg labels pins and links nested chips', () => {
+  const chips = chipsOf(inner(), outer());
+  const svg = chipViewSvg(outer(), chips, 'cartoon');
+  assert.ok(svg.includes('data-peek="kInner"'));
+  for (const k of [1, 2, 3]) assert.ok(svg.includes(`class="pin-no">${k}<`), `pin ${k}`);
+  assert.ok(svg.includes('class="wire"'));
+  assert.match(svg, /^<svg class="chip-view-svg" viewBox="[-\d. ]+">/);
+});
+
+const withChips = () => {
+  const c = makeCircuit({
+    parts: [['p1', 'battery', 10, 10], ['p9', 'chip', 30, 10, 0, { ref: 'kOuter' }]],
+    wires: [['p1.n', 'p9.1'], ['p9.2', 'p1.p', [[40, 10], [40, 20]]]],
+    chips: chipsOf(inner(), outer()),
+  });
+  return reduce(createEditor(), { type: 'loadShared', circuit: c });
+};
+
+test('peek stack pushes, pops and closes', () => {
+  let s = withChips();
+  s = reduce(s, { type: 'peekChip', ref: 'kOuter' });
+  s = reduce(s, { type: 'peekChip', ref: 'kInner' });
+  assert.deepEqual(s.peek, ['kOuter', 'kInner']);
+  s = reduce(s, { type: 'peekBack' });
+  assert.deepEqual(s.peek, ['kOuter']);
+  s = reduce(s, { type: 'peekClose' });
+  assert.deepEqual(s.peek, []);
+  assert.equal(reduce(s, { type: 'peekChip', ref: 'kNope' }), s);
+  assert.equal(reduce(s, { type: 'peekBack' }), s);
+});
+
+test('palette lists library chips only in free mode', () => {
+  let s = createEditor();
+  const html0 = paletteHtml(s, s.free);
+  assert.ok(html0.includes('我的芯片'));
+  assert.ok(html0.includes('点顶栏的做芯片，把一块电路打包'));
+  s = reduce(s, { type: 'setLibrary', library: addDefs(emptyLibrary(), chipsOf(inner(), outer()), 'kOuter') });
+  const html = paletteHtml(s, s.free);
+  assert.equal(count(html, /data-chip="/g), 1);
+  assert.ok(html.includes('data-chip="kOuter"'));
+  assert.ok(html.includes('data-chip-del="kOuter"'));
+  assert.ok(html.includes('芯片 3'));
+  const t = reduce(s, { type: 'setMode', mode: 'task' });
+  const th = paletteHtml(t, t.task);
+  assert.ok(!th.includes('我的芯片'));
+  assert.ok(!th.includes('data-chip'));
+});
+
+test('chip panel offers peek, unpack, collect, rotate and delete', () => {
+  const s = withChips();
+  const p = s.free.circuit.parts.find(x => x.id === 'p9');
+  const html = chipPanelHtml(s, p, outer());
+  assert.ok(html.includes('<h2>芯片 3</h2>'));
+  for (const a of ['peek', 'unpack', 'collect', 'rotate', 'deletePart']) assert.ok(html.includes(`data-action="${a}"`), a);
+  const s2 = reduce(s, { type: 'collectChip', id: 'p9' });
+  assert.ok(!chipPanelHtml(s2, p, outer()).includes('data-action="collect"'));
+});
+
+test('pack box lists icons and colors', () => {
+  const html = packBoxHtml({ rect: { x0: 0, y0: 0, x1: 1, y1: 1 }, n: 4 }, 2, 5);
+  assert.ok(html.includes('芯片 4'));
+  assert.equal(count(html, /data-icon="/g), 12);
+  assert.equal(count(html, /data-color="/g), 8);
+  assert.ok(html.includes('data-pack="ok"'));
+  assert.ok(html.includes('data-pack="cancel"'));
+  assert.match(html, /data-icon="2"[^>]*class="[^"]*on|class="[^"]*on[^"]*"[^>]*data-icon="2"/);
+});

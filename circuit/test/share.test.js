@@ -48,7 +48,7 @@ test('encoded string is url safe', async () => {
 test('decode rejects garbage without throwing', async () => {
   const bad = [];
   const mut = fn => { const o = good(); fn(o); return o; };
-  bad.push(mut(o => { o.v = 2; }));
+  bad.push(mut(o => { o.v = 3; }));
   bad.push(mut(o => { o.p[1][1] = 'toaster'; }));
   bad.push(mut(o => { o.p[1][4] = 4; }));
   bad.push(mut(o => { o.p[1][2] = 1.5; }));
