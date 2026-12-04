@@ -463,13 +463,20 @@ dom.confirm.addEventListener('click', e => {
 });
 
 // ---------- 分享 ----------
+// 提示条停留时间按字数算：3 秒起，每个字加 0.25 秒，最长 10 秒；点一下提前关掉。
 let toastTimer = null;
+const toastMs = text => Math.min(10000, 3000 + 250 * [...text].length);
+function hideToast() {
+  clearTimeout(toastTimer);
+  dom.toast.hidden = true;
+}
 function showToast(text) {
   dom.toast.textContent = text;
   dom.toast.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { dom.toast.hidden = true; }, 2500);
+  toastTimer = setTimeout(hideToast, toastMs(text));
 }
+dom.toast.addEventListener('click', hideToast);
 
 // 链接只记录点分享那一刻的电路，地址栏不动。优先用短链，短链服务不可用时退回把电路写在 # 后面的长链接。copyLink 要在点击回调里同步发起（Safari 的剪贴板限制）。
 dom.shareBtn.addEventListener('click', () => {

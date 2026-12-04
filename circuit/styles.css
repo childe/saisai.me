@@ -224,6 +224,7 @@ body {
   border: 2px solid #e8c35a;
   font-weight: bold;
   white-space: nowrap;
+  cursor: pointer;
 }
 #toast[hidden] { display: none; }
 #shareBtn[hidden] { display: none; }
