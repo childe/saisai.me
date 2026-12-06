@@ -6,8 +6,9 @@ import {
 import { wirePoints, nearestOnRoute } from './geometry.js';
 import { createDamage, repair } from './damage.js';
 import { settleCircuit as settle, tickCircuit as tick, remapState, chipBudget, collectDefs } from './chips.js';
-import { checkPack, packChip, unpackChip, packMessage, pinCandidates } from './pack.js';
-import { emptyLibrary, libraryDefs, addDefs, removeChip } from './library.js';
+import { checkPack, packChip, unpackChip, packMessage, pinCandidates, defaultPins } from './pack.js';
+import { emptyLibrary, libraryDefs, addDefs, removeChip, renameInLibrary } from './library.js';
+import { cleanName } from './chip-shape.js';
 import { createRelays } from './relay.js';
 import { TASKS, evaluateTask, remainingPalette } from './tasks.js';
 
@@ -290,7 +291,19 @@ export function reduce(state, action) {
       const check = checkPack(c, action.rect);
       // 没有穿框导线也先打开面板：玩家可以点框里的接线点加引脚。
       if (!check.ok && check.reason !== 'noPins') return withNotice({ ...state, packDraft: null }, packMessage(c, check));
-      return { ...state, packDraft: { rect: action.rect, n: state.library.next, extra: [] } };
+      return { ...state, packDraft: { rect: action.rect, n: state.library.next, extra: defaultPins(c, action.rect) } };
+    }
+    case 'renameChip': {
+      // 改名只改芯片定义的名字：作品里所有这个芯片、我的芯片库一起变。能撤销。
+      if (state.mode !== 'free') return state;
+      const def = c.chips?.[action.id];
+      if (!def) return state;
+      const name = cleanName(action.name);
+      if ((def.name ?? '') === name) return state;
+      const { name: _old, ...rest } = def;
+      const next = name ? { ...rest, name } : rest;
+      const circuit = { ...c, rev: c.rev + 1, chips: { ...c.chips, [action.id]: next } };
+      return commit(state, circuit, { extra: { library: renameInLibrary(state.library, action.id, name) } });
     }
     case 'togglePin': {
       const d = state.packDraft;
@@ -305,7 +318,7 @@ export function reduce(state, action) {
     }
     case 'pack': {
       if (state.mode !== 'free' || !state.packDraft || typeof action.id !== 'string') return state;
-      const r = packChip(c, state.packDraft.rect, { id: action.id, n: state.library.next, icon: action.icon ?? 0, color: action.color ?? 0 }, state.packDraft.extra ?? []);
+      const r = packChip(c, state.packDraft.rect, { id: action.id, n: state.library.next, icon: action.icon ?? 0, color: action.color ?? 0, name: action.name }, state.packDraft.extra ?? []);
       if (r.error) return withNotice(state, packMessage(c, r.error));
       const library = addDefs(state.library, collectDefs(r.circuit.chips, action.id), action.id);
       return commit(state, r.circuit, {

@@ -40,7 +40,7 @@ const dom = {
   packBox: $('#packBox'),
   chipView: $('#chipView'),
   // 打包面板上选中的图标、颜色（下标）。
-  packPick: { icon: 0, color: 0 },
+  packPick: { icon: 0, color: 0, name: '' },
   packPins: () => pinPicks().filter(p => p.on).length,
 };
 const ghost = $('#ghost');
@@ -458,6 +458,12 @@ dom.panel.addEventListener('click', e => {
     }
     case 'unpack': dispatch({ type: 'unpack', id }); break;
     case 'collect': dispatch({ type: 'collectChip', id }); break;
+    case 'rename': {
+      const ref = partById(id)?.params?.ref;
+      const input = dom.panel.querySelector('.chip-name-input');
+      if (ref && input) dispatch({ type: 'renameChip', id: ref, name: input.value });
+      break;
+    }
     default:
   }
 });
@@ -488,9 +494,19 @@ dom.packBox.addEventListener('click', e => {
     return;
   }
   if (!act) return;
-  if (act.dataset.pack === 'cancel') { dispatch({ type: 'cancelBox' }); return; }
+  if (act.dataset.pack === 'cancel') { dom.packPick.name = ''; dispatch({ type: 'cancelBox' }); return; }
   const id = `k${Math.random().toString(36).slice(2, 12).padEnd(10, '0')}`;
-  dispatch({ type: 'pack', id, icon: dom.packPick.icon, color: dom.packPick.color });
+  dispatch({ type: 'pack', id, icon: dom.packPick.icon, color: dom.packPick.color, name: dom.packPick.name });
+  dom.packPick.name = '';
+});
+// 改名框里按回车就改名。
+dom.panel.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || !e.target.matches('.chip-name-input')) return;
+  dom.panel.querySelector('[data-action="rename"]')?.click();
+});
+// 打包面板里打的名字记下来：点引脚会重画面板，名字不能丢。
+dom.packBox.addEventListener('input', e => {
+  if (e.target.matches('[data-pack-name]')) dom.packPick.name = e.target.value;
 });
 dom.chipView.addEventListener('click', e => {
   if (e.target.closest('[data-peek-close]')) { dispatch({ type: 'peekClose' }); return; }

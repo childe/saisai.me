@@ -380,6 +380,8 @@ body {
 .chip-body { filter: drop-shadow(0 2px 0 rgba(58, 46, 37, 0.25)); }
 .chip-icon { font-size: 30px; }
 .chip-name { font-size: 18px; font-weight: bold; fill: #3a2e25; }
+.chip-name-input { font: inherit; font-size: 1.05rem; padding: 6px 10px; border: 2px solid var(--line); border-radius: 10px; width: 11em; text-align: center; }
+.pack-box .chip-name-input { font-size: 1.15rem; }
 .pin-no { font-size: 15px; font-weight: bold; fill: #3a2e25; }
 .pal-group { grid-column: 1 / -1; font-size: 0.85rem; font-weight: bold; color: #7a6a58; padding: 8px 4px 0; border-top: 2px dashed var(--line); margin-top: 4px; }
 .pal-item.chip svg { height: 40px; }

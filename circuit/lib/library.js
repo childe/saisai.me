@@ -1,6 +1,7 @@
 // 「我的芯片」库：定义数组 + 只因被嵌套才存着的隐藏定义 id。编号 next 只增不减。
 import { collectDefs } from './chips.js';
 import { packDef, unpackDefs } from './share.js';
+import { cleanName } from './chip-shape.js';
 
 export const LIBRARY_KEY = 'circuit.chips.v1';
 
@@ -43,6 +44,17 @@ export function removeChip(lib, id) {
   const chips = lib.chips.filter(d => keep.has(d.id));
   const hidden = [...new Set([...lib.hidden.filter(h => keep.has(h)), ...(keep.has(id) ? [id] : [])])];
   return { next: lib.next, chips, hidden };
+}
+
+// 改库里一个芯片的名字；名字清空就回到编号。没有这个芯片、名字没变：原样返回。
+export function renameInLibrary(lib, id, name) {
+  const clean = cleanName(name);
+  const i = lib.chips.findIndex(d => d.id === id);
+  if (i < 0 || (lib.chips[i].name ?? '') === clean) return lib;
+  const { name: _old, ...rest } = lib.chips[i];
+  const chips = [...lib.chips];
+  chips[i] = clean ? { ...rest, name: clean } : rest;
+  return { ...lib, chips };
 }
 
 const isInt = v => Number.isInteger(v);

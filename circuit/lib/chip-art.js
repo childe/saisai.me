@@ -1,5 +1,5 @@
 // 芯片的画法：本体、图标、「芯片 N」、引脚和编号；只读查看芯片里面的电路。实物、符号两种画法相同。
-import { chipShape, CHIP_ICONS, CHIP_COLORS } from './chip-shape.js';
+import { chipShape, CHIP_ICONS, CHIP_COLORS, chipName, escapeText } from './chip-shape.js';
 import { GRID, wirePoints, terminalPoint } from './geometry.js';
 import { drawPart } from './drawings.js';
 
@@ -8,6 +8,12 @@ const r1 = v => Math.round(v * 10) / 10;
 
 // 文字绕 (x, y) 转回正向：元件组整体按 rot 转了。
 const upright = (x, y, rot) => (rot % 4 ? ` transform="rotate(${-(rot % 4) * 90} ${r1(x)} ${r1(y)})"` : '');
+
+// 名字超过 4 个字就把字缩小，别出芯片本体。
+const nameSize = def => {
+  const n = [...chipName(def)].length;
+  return n > 4 ? ` style="font-size:${Math.max(9, Math.floor(72 / n))}px"` : '';
+};
 
 export function drawChip(part, def, style) {
   void style;
@@ -30,7 +36,7 @@ export function drawChip(part, def, style) {
   out += `<rect class="chip-body" x="${r1(x0)}" y="${r1(y0)}" width="${r1(w)}" height="${r1(h)}" rx="10" fill="${fill}" stroke="${INK}" stroke-width="4"/>`;
   const icon = CHIP_ICONS[def.icon] ?? CHIP_ICONS[0];
   out += `<g${upright(0, 0, rot)}><text x="0" y="-4" text-anchor="middle" class="chip-icon">${icon}</text>` +
-    `<text x="0" y="22" text-anchor="middle" class="chip-name">芯片 ${def.n}</text></g>`;
+    `<text x="0" y="22" text-anchor="middle" class="chip-name"${nameSize(def)}>${escapeText(chipName(def))}</text></g>`;
   for (const t of terms) {
     const [px, py] = termPos[t];
     // 编号放在引脚内侧一点、本体上。

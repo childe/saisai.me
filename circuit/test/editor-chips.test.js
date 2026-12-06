@@ -275,3 +275,27 @@ test('togglePin: ignored without a draft', () => {
   const s = load(series());
   assert.equal(reduce(s, { type: 'togglePin', part: 'p2', term: 'b' }), s);
 });
+
+test('boxDrawn: free terminals start as picked pins', () => {
+  const c = makeCircuit({ parts: [['p1', 'resistor', 20, 10], ['p2', 'resistor', 30, 10]], wires: [['p1.b', 'p2.a']] });
+  const s = play(load(c), { type: 'startBox' }, { type: 'boxDrawn', rect: { x0: 17, y0: 7, x1: 33, y1: 13 } });
+  assert.deepEqual(s.packDraft.extra, [{ part: 'p1', term: 'a' }, { part: 'p2', term: 'b' }]);
+  // 默认选中的也能点掉
+  const off = reduce(s, { type: 'togglePin', part: 'p1', term: 'a' });
+  assert.deepEqual(off.packDraft.extra, [{ part: 'p2', term: 'b' }]);
+});
+
+test('pack with a name, then rename the chip everywhere', () => {
+  let s = packBox(load(series()), BOX, 'kN', { name: '  我的灯  ' });
+  assert.equal(free(s).circuit.chips.kN.name, '我的灯');
+  assert.equal(libraryDefs(s.library).kN.name, '我的灯');
+  s = reduce(s, { type: 'renameChip', id: 'kN', name: '新名字' });
+  assert.equal(free(s).circuit.chips.kN.name, '新名字');
+  assert.equal(libraryDefs(s.library).kN.name, '新名字');
+  // 撤销回到旧名字
+  const u = reduce(s, { type: 'undo' });
+  assert.equal(free(u).circuit.chips.kN.name, '我的灯');
+  // 名字没变、芯片不存在：不动
+  assert.equal(reduce(s, { type: 'renameChip', id: 'kN', name: '新名字' }), s);
+  assert.equal(reduce(s, { type: 'renameChip', id: 'kZ', name: 'x' }), s);
+});

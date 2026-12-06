@@ -4,6 +4,18 @@ import { PARTS } from './parts.js';
 export const CHIP_ICONS = Object.freeze(['⭐', '🔔', '🚦', '🔁', '⚡', '🧠', '🎲', '🔒', '⏱️', '🌈', '🐢', '🚀']);
 export const CHIP_COLORS = Object.freeze(['#ffd166', '#ef8a62', '#7bc8a4', '#6fa8dc', '#c39bd3', '#f4a6c1', '#b5c99a', '#bfbfbf']);
 
+// 芯片名：玩家自己起，最多 8 个字；没起名字就显示「芯片 N」。
+export const CHIP_NAME_MAX = 8;
+export function cleanName(s) {
+  if (typeof s !== 'string') return '';
+  // 去掉控制字符（含换行），再去首尾空白，按字（码点）截到上限。
+  const t = s.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim();
+  return [...t].slice(0, CHIP_NAME_MAX).join('').trim();
+}
+export const chipName = def => (def?.name ? def.name : `芯片 ${def?.n ?? ''}`.trim());
+// 插进 HTML / SVG 文本前转义。
+export const escapeText = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+
 const SIDES = ['l', 'r', 't', 'b'];
 const memo = new WeakMap();
 

@@ -1,5 +1,5 @@
 // 框选打包、拆开芯片：纯函数，返回新电路和运行状态要用的 id 映射。
-import { partInfo } from './chip-shape.js';
+import { partInfo, cleanName } from './chip-shape.js';
 import { terminalPoint, wirePoints, rotatePoint, BOARD } from './geometry.js';
 import { FORBIDDEN_IN_CHIP, chipBudget, expand, junctionPairs } from './chips.js';
 import { PHYS } from './parts.js';
@@ -69,6 +69,31 @@ export function pinCandidates(circuit, rect) {
   return out;
 }
 
+// 默认引脚：框里的接线点，只要没和框里别的零件连着（导线或叠在同一格点），一开始就选上。
+// 穿框的那些本来就是自动引脚，不在这里。
+export function defaultPins(circuit, rect) {
+  const r = normRect(rect);
+  const inside = partsInRect(circuit, r);
+  const linked = new Set();
+  for (const w of circuit.wires) {
+    if (w.a.part === w.b.part && w.a.term === w.b.term) continue;
+    if (inside.has(w.a.part) && inside.has(w.b.part)) { linked.add(endKey(w.a)); linked.add(endKey(w.b)); }
+  }
+  const at = new Map();
+  for (const p of circuit.parts) {
+    if (!inside.has(p.id)) continue;
+    for (const t of partInfo(p, circuit.chips).terms) {
+      const k = ptKey(terminalPoint(p, t, circuit.chips));
+      if (!at.has(k)) at.set(k, []);
+      at.get(k).push(`${p.id}.${t}`);
+    }
+  }
+  for (const keys of at.values()) if (keys.length > 1) for (const k of keys) linked.add(k);
+  return pinCandidates(circuit, r)
+    .filter(p => !p.auto && !linked.has(`${p.part}.${p.term}`))
+    .map(p => ({ part: p.part, term: p.term }));
+}
+
 // extra：玩家点选的接线点 [{part, term}]。没有导线穿框也能成为引脚，画在离它最近的框边上。
 export function findPins(circuit, inside, rect, extra = []) {
   const r = normRect(rect);
@@ -112,7 +137,7 @@ const ptKey = pt => pt.join(',');
 const CHECK_ID = '\u0000check';
 
 // 打包后的电路（不做检查）。
-function build(circuit, r, inside, pins, { id, n, icon, color }) {
+function build(circuit, r, inside, pins, { id, n, icon, color, name }) {
   const cx = Math.round((r.x0 + r.x1) / 2), cy = Math.round((r.y0 + r.y1) / 2);
   const inst = `p${circuit.nextId}`;
   const pinOf = new Map(pins.map((p, k) => [`${p.part}.${p.term}`, String(k + 1)]));
@@ -140,6 +165,8 @@ function build(circuit, r, inside, pins, { id, n, icon, color }) {
     pins: pins.map(p => ({ part: p.part, term: p.term, side: p.side })),
     circuit: { nextId: circuit.nextId, parts: innerParts, wires: innerWires },
   };
+  const nm = cleanName(name);
+  if (nm) def.name = nm;
   const instPart = { id: inst, type: 'chip', x: cx, y: cy, rot: 0, params: { ref: id } };
   const out = {
     ...circuit,

@@ -1,7 +1,7 @@
 // 分享链接：电路 ⇄ 紧凑 JSON ⇄ 压缩后的 base64url；载入时逐项校验，不信任链接里的数据。
 import { PARTS, defaultParams, isValidParam } from './parts.js';
 import { BOARD } from './geometry.js';
-import { partInfo, CHIP_ICONS, CHIP_COLORS } from './chip-shape.js';
+import { partInfo, CHIP_ICONS, CHIP_COLORS, cleanName } from './chip-shape.js';
 import { FORBIDDEN_IN_CHIP, chipBudget, hasCycle, usedDefs } from './chips.js';
 
 const VERSION = 2;
@@ -17,11 +17,16 @@ const wireRow = w => {
   else if (w.via !== undefined) row.push(w.via);
   return row;
 };
-export const packDef = d => [d.id, d.n, d.icon, d.color, d.pins.map(p => [p.part, p.term, p.side]), d.circuit.nextId,
-  d.circuit.parts.map(partRow), d.circuit.wires.map(wireRow)];
+// 有名字的芯片在行尾多一项名字；没名字的还是 8 项，旧链接照样能读。
+export const packDef = d => {
+  const row = [d.id, d.n, d.icon, d.color, d.pins.map(p => [p.part, p.term, p.side]), d.circuit.nextId,
+    d.circuit.parts.map(partRow), d.circuit.wires.map(wireRow)];
+  if (d.name) row.push(d.name);
+  return row;
+};
 
 // 紧凑格式：{ v, n: nextId, p: [[id, type, x, y, rot, params]], w: [[id, aPart, aTerm, bPart, bTerm, via?, r?]], k?: [defRow] }。
-// defRow = [id, n, icon, color, pins: [[part, term, side]], nextId, p, w]。按钮一律记成松开；芯片零件 params 只有 ref。
+// defRow = [id, n, icon, color, pins: [[part, term, side]], nextId, p, w, name?]。按钮一律记成松开；芯片零件 params 只有 ref。
 export function packCircuit(c) {
   const out = { v: VERSION, n: c.nextId, p: c.parts.map(partRow), w: c.wires.map(wireRow) };
   const defs = Object.values(usedDefs(c));
@@ -88,8 +93,9 @@ export function unpackDefs(k) {
   if (!Array.isArray(k)) return null;
   const chips = {};
   for (const row of k) {
-    if (!Array.isArray(row) || row.length !== 8) return null;
-    const [id, n, icon, color, pins, nextId, p, w] = row;
+    if (!Array.isArray(row) || (row.length !== 8 && row.length !== 9)) return null;
+    const [id, n, icon, color, pins, nextId, p, w, name] = row;
+    if (row.length === 9 && (typeof name !== 'string' || !name || cleanName(name) !== name)) return null;
     if (typeof id !== 'string' || !/^k[A-Za-z0-9]{1,24}$/.test(id) || Object.hasOwn(chips, id)) return null;
     if (!isInt(n) || n < 1) return null;
     if (!isInt(icon) || icon < 0 || icon >= CHIP_ICONS.length) return null;
@@ -117,6 +123,7 @@ export function unpackDefs(k) {
       ps.push({ part: pin[0], term: pin[1], side: pin[2] });
     }
     chips[id] = { id, n, icon, color, pins: ps, circuit: { nextId, parts, wires } };
+    if (name) chips[id].name = name;
   }
   if (hasCycle(chips)) return null;
   for (const def of Object.values(chips)) {

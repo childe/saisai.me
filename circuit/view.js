@@ -8,7 +8,7 @@ import { drawPart } from './lib/drawings.js';
 import { TASKS, remainingPalette } from './lib/tasks.js';
 import { taskbarHtml, taskbarCacheKey } from './lib/taskbar.js';
 import { drawChip, chipMiniArt, chipViewSvg } from './lib/chip-art.js';
-import { chipShape, CHIP_ICONS, CHIP_COLORS } from './lib/chip-shape.js';
+import { chipShape, CHIP_ICONS, CHIP_COLORS, CHIP_NAME_MAX, chipName, escapeText } from './lib/chip-shape.js';
 import { visibleChips } from './lib/library.js';
 
 export { taskListHtml, taskbarHtml, parseAnswer } from './lib/taskbar.js';
@@ -179,7 +179,7 @@ export function paletteHtml(state, space) {
   if (!chips.length) return html + '<div class="pal-note">点顶栏的做芯片，把一块电路打包</div>';
   return html + chips.map(d => `<div class="pal-item chip" data-chip="${d.id}">` +
     `<button class="pal-del" data-chip-del="${d.id}" aria-label="从我的芯片里删掉">×</button>` +
-    `${chipMiniArt(d)}<div class="name">${CHIP_ICONS[d.icon] ?? ''} 芯片 ${d.n}</div></div>`).join('');
+    `${chipMiniArt(d)}<div class="name">${CHIP_ICONS[d.icon] ?? ''} ${escapeText(chipName(d))}</div></div>`).join('');
 }
 
 function renderPalette(dom, state, space) {
@@ -195,9 +195,12 @@ function renderPalette(dom, state, space) {
 // 选中芯片时的面板。
 export function chipPanelHtml(state, p, def) {
   const inLib = visibleChips(state.library).some(d => d.id === p.params.ref);
-  const title = def ? `芯片 ${def.n}` : '芯片';
+  const title = def ? escapeText(chipName(def)) : '芯片';
   let html = `<h2>${title}</h2>`;
   if (def) {
+    html += `<div class="row"><input class="chip-name-input" type="text" maxlength="${CHIP_NAME_MAX}" ` +
+      `placeholder="芯片 ${def.n}" value="${escapeText(def.name ?? '')}" aria-label="芯片名字">` +
+      '<button class="btn" data-action="rename">改名</button></div>';
     html += '<div class="row"><button class="btn" data-action="peek">看里面</button><button class="btn" data-action="unpack">拆开</button></div>';
     if (!inLib) html += '<div class="row"><button class="btn" data-action="collect">收进我的芯片</button></div>';
   }
@@ -205,9 +208,11 @@ export function chipPanelHtml(state, p, def) {
 }
 
 // 打包前选图标、颜色的小面板。
-export function packBoxHtml(draft, icon = 0, color = 0, pins = null) {
-  const hint = pins === null ? '' : `<p class="pack-hint">引脚 ${pins} 个。点框里的空心圆圈，可以多加引脚</p>`;
-  return `<div class="confirm-box pack-box"><p>芯片 ${draft.n}</p>${hint}` +
+export function packBoxHtml(draft, icon = 0, color = 0, pins = null, name = '') {
+  const hint = pins === null ? '' : `<p class="pack-hint">引脚 ${pins} 个。点框里的圆圈可以加上或去掉引脚</p>`;
+  return '<div class="confirm-box pack-box">' +
+    `<p><input class="chip-name-input" data-pack-name type="text" maxlength="${CHIP_NAME_MAX}" placeholder="芯片 ${draft.n}" ` +
+    `value="${escapeText(name)}" aria-label="芯片名字"></p>${hint}` +
     `<div class="pick-row">${CHIP_ICONS.map((ic, i) => `<button class="btn pick${i === icon ? ' on' : ''}" data-icon="${i}">${ic}</button>`).join('')}</div>` +
     `<div class="pick-row">${CHIP_COLORS.map((c, i) => `<button class="btn pick swatch${i === color ? ' on' : ''}" data-color="${i}" style="background:${c}" aria-label="颜色 ${i + 1}"></button>`).join('')}</div>` +
     '<div class="confirm-actions"><button class="btn on" data-pack="ok">确定</button><button class="btn" data-pack="cancel">取消</button></div></div>';
@@ -221,7 +226,7 @@ function renderPackBox(dom, state) {
   if (!draft) { packKey = null; return; }
   if (packKey === draft) return;
   packKey = draft;
-  dom.packBox.innerHTML = packBoxHtml(draft, dom.packPick?.icon ?? 0, dom.packPick?.color ?? 0, dom.packPins?.() ?? null);
+  dom.packBox.innerHTML = packBoxHtml(draft, dom.packPick?.icon ?? 0, dom.packPick?.color ?? 0, dom.packPins?.() ?? null, dom.packPick?.name ?? '');
 }
 
 let peekKey = '';
@@ -236,7 +241,7 @@ function renderChipView(dom, state, space) {
   peekKey = key;
   dom.chipView.innerHTML = '<div class="chip-view-box"><div class="chip-view-head">' +
     `<button class="btn" data-peek-back${state.peek.length > 1 ? '' : ' hidden'}>← 返回</button>` +
-    `<h2>${CHIP_ICONS[def.icon] ?? ''} 芯片 ${def.n}</h2><button class="btn" data-peek-close>关闭</button></div>` +
+    `<h2>${CHIP_ICONS[def.icon] ?? ''} ${escapeText(chipName(def))}</h2><button class="btn" data-peek-close>关闭</button></div>` +
     `<div class="chip-view-body">${chipViewSvg(def, space.circuit.chips, state.style)}</div>` +
     '<p class="chip-view-note">只能看，不能改。点里面的芯片可以接着往里看。</p></div>';
 }
@@ -253,7 +258,7 @@ function renderPanel(dom, state, space) {
     const p = circuit.parts.find(x => x.id === sel.id);
     if (p?.type === 'chip') {
       const def = circuit.chips?.[p.params.ref];
-      key = JSON.stringify(['chip', p.id, p.params.ref, visibleChips(state.library).some(d => d.id === p.params.ref)]);
+      key = JSON.stringify(['chip', p.id, p.params.ref, def?.name ?? '', visibleChips(state.library).some(d => d.id === p.params.ref)]);
       if (key !== panelKey) html = chipPanelHtml(state, p, def);
     } else if (p?.type === 'node') {
       key = JSON.stringify(['node', p.id, state.mode, lockedItem(p)]);

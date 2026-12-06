@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normRect, partsInRect, findPins, checkPack, packChip, packMessage } from '../lib/pack.js';
+import { normRect, partsInRect, findPins, checkPack, packChip, packMessage, defaultPins } from '../lib/pack.js';
 import { expand, settleCircuit, tickCircuit } from '../lib/chips.js';
 import { addWire, setParam, cloneCircuit } from '../lib/circuit.js';
 import { createDamage } from '../lib/damage.js';
@@ -323,4 +323,23 @@ test('extra pin: packing with a picked pin keeps the circuit behaviour', async (
   assert.ok(!k.error, JSON.stringify(k.error));
   assert.equal(k.def.pins.length, 3);
   await assertSameSolve(c, k.circuit, byMap(k.idMap));
+});
+
+// ---------- 默认引脚：框里没有连到框内别的零件的接线点 ----------
+test('default pins: terminals wired only inside the box are not picked', () => {
+  // series()：p2.b—p3.a 在框内连着；p2.a、p3.b 穿框（自动引脚）。
+  assert.deepEqual(defaultPins(series(), box(17, 7, 33, 13)), []);
+});
+
+test('default pins: a terminal with no wire is picked', () => {
+  const c = makeCircuit({ parts: [['p1', 'resistor', 20, 10], ['p2', 'resistor', 30, 10]], wires: [['p1.b', 'p2.a']] });
+  const got = defaultPins(c, box(17, 7, 33, 13)).map(p => `${p.part}.${p.term}`);
+  assert.deepEqual(got, ['p1.a', 'p2.b']);
+});
+
+test('default pins: terminals touching another inside terminal count as connected', () => {
+  // p1.b 在 (22,10)，p2.a 也在 (22,10)：叠在一起就是连着。
+  const c = makeCircuit({ parts: [['p1', 'resistor', 20, 10], ['p2', 'resistor', 24, 10]], wires: [] });
+  const got = defaultPins(c, box(17, 7, 27, 13)).map(p => `${p.part}.${p.term}`);
+  assert.deepEqual(got, ['p1.a', 'p2.b']);
 });
