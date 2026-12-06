@@ -382,6 +382,17 @@ body {
 .chip-name { font-size: 18px; font-weight: bold; fill: #3a2e25; }
 .chip-name-input { font: inherit; font-size: 1.05rem; padding: 6px 10px; border: 2px solid var(--line); border-radius: 10px; width: 11em; text-align: center; }
 .pack-box .chip-name-input { font-size: 1.15rem; }
+/* 面板标题里的名字：看起来是标题，点一下才像输入框。 */
+#panel .chip-title {
+  font: inherit; font-size: 1.1rem; font-weight: bold; color: inherit;
+  border: 2px solid transparent; border-radius: 8px; background: transparent;
+  padding: 2px 6px; margin-left: -8px; width: 9em; cursor: text;
+}
+#panel .chip-title::placeholder { color: inherit; opacity: 1; }
+#panel .chip-title:hover { border-color: var(--line); }
+#panel .chip-title:focus { outline: none; border-color: var(--accent); background: #fff; }
+#panel .chip-title:focus::placeholder { opacity: 0.45; }
+#panel .chip-title-pen { font-size: 0.95rem; color: #9a8a74; pointer-events: none; }
 .pin-no { font-size: 15px; font-weight: bold; fill: #3a2e25; }
 .pal-group { grid-column: 1 / -1; font-size: 0.85rem; font-weight: bold; color: #7a6a58; padding: 8px 4px 0; border-top: 2px dashed var(--line); margin-top: 4px; }
 .pal-item.chip svg { height: 40px; }

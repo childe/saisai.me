@@ -458,12 +458,6 @@ dom.panel.addEventListener('click', e => {
     }
     case 'unpack': dispatch({ type: 'unpack', id }); break;
     case 'collect': dispatch({ type: 'collectChip', id }); break;
-    case 'rename': {
-      const ref = partById(id)?.params?.ref;
-      const input = dom.panel.querySelector('.chip-name-input');
-      if (ref && input) dispatch({ type: 'renameChip', id: ref, name: input.value });
-      break;
-    }
     default:
   }
 });
@@ -499,10 +493,16 @@ dom.packBox.addEventListener('click', e => {
   dispatch({ type: 'pack', id, icon: dom.packPick.icon, color: dom.packPick.color, name: dom.packPick.name });
   dom.packPick.name = '';
 });
-// 改名框里按回车就改名。
+// 面板标题就是模块名字：回车或点别处就改名，Esc 放弃。
 dom.panel.addEventListener('keydown', e => {
-  if (e.key !== 'Enter' || !e.target.matches('.chip-name-input')) return;
-  dom.panel.querySelector('[data-action="rename"]')?.click();
+  if (!e.target.matches('.chip-title')) return;
+  if (e.key === 'Enter') e.target.blur();
+  if (e.key === 'Escape') { e.target.value = e.target.defaultValue; e.target.blur(); }
+});
+dom.panel.addEventListener('change', e => {
+  if (!e.target.matches('.chip-title')) return;
+  const ref = state.selection?.kind === 'part' ? partById(state.selection.id)?.params?.ref : null;
+  if (ref) dispatch({ type: 'renameChip', id: ref, name: e.target.value });
 });
 // 打包面板里打的名字记下来：点引脚会重画面板，名字不能丢。
 dom.packBox.addEventListener('input', e => {

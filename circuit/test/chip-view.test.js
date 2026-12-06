@@ -85,7 +85,10 @@ test('chip panel offers peek, unpack, collect, rotate and delete', () => {
   const s = withChips();
   const p = s.free.circuit.parts.find(x => x.id === 'p9');
   const html = chipPanelHtml(s, p, outer());
-  assert.ok(html.includes('<h2>模块 3</h2>'));
+  // 标题就是名字输入框：点一下直接改名，没有单独的改名按钮。
+  assert.ok(html.includes('class="chip-title"'));
+  assert.ok(html.includes('placeholder="模块 3"'));
+  assert.ok(!html.includes('data-action="rename"'));
   for (const a of ['peek', 'unpack', 'collect', 'rotate', 'deletePart']) assert.ok(html.includes(`data-action="${a}"`), a);
   const s2 = reduce(s, { type: 'collectChip', id: 'p9' });
   assert.ok(!chipPanelHtml(s2, p, outer()).includes('data-action="collect"'));
@@ -99,4 +102,11 @@ test('pack box lists icons and colors', () => {
   assert.ok(html.includes('data-pack="ok"'));
   assert.ok(html.includes('data-pack="cancel"'));
   assert.match(html, /data-icon="2"[^>]*class="[^"]*on|class="[^"]*on[^"]*"[^>]*data-icon="2"/);
+});
+
+test('chip panel title shows the current name and escapes it', () => {
+  const s = withChips();
+  const p = s.free.circuit.parts.find(x => x.id === 'p9');
+  const html = chipPanelHtml(s, p, { ...outer(), name: '红<灯>' });
+  assert.ok(html.includes('value="红&lt;灯&gt;"'));
 });

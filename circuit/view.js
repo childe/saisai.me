@@ -195,12 +195,12 @@ function renderPalette(dom, state, space) {
 // 选中芯片时的面板。
 export function chipPanelHtml(state, p, def) {
   const inLib = visibleChips(state.library).some(d => d.id === p.params.ref);
-  const title = def ? escapeText(chipName(def)) : '模块';
-  let html = `<h2>${title}</h2>`;
+  // 标题就是名字输入框：点一下直接改，回车或点别处就改好。
+  let html = def
+    ? `<h2><input class="chip-title" type="text" maxlength="${CHIP_NAME_MAX}" placeholder="模块 ${def.n}" ` +
+      `value="${escapeText(def.name ?? '')}" aria-label="模块名字，点一下可以改" title="点一下改名字"><span class="chip-title-pen" aria-hidden="true">✎</span></h2>`
+    : '<h2>模块</h2>';
   if (def) {
-    html += `<div class="row"><input class="chip-name-input" type="text" maxlength="${CHIP_NAME_MAX}" ` +
-      `placeholder="模块 ${def.n}" value="${escapeText(def.name ?? '')}" aria-label="模块名字">` +
-      '<button class="btn" data-action="rename">改名</button></div>';
     html += '<div class="row"><button class="btn" data-action="peek">看里面</button><button class="btn" data-action="unpack">拆开</button></div>';
     if (!inLib) html += '<div class="row"><button class="btn" data-action="collect">收进我的模块</button></div>';
   }
