@@ -3,34 +3,43 @@
 // rows[i] 是第 i 行的非零元素（含对角），调用方保证对称。每一步消去当前非零最少的节点：
 // 电源轨这种连着很多端点的节点会留到最后，不会把整张表填满。
 
-// 二叉小顶堆，元素 [度, 节点]；度变了就再压一份，弹出时丢掉过期的。
-function heapPush(h, item) {
-  h.push(item);
-  let i = h.length - 1;
+// 二叉小顶堆，按「度 × n + 节点」排序的整数键；度变了就再压一份，弹出时丢掉过期的。
+function createHeap(cap) {
+  return { keys: new Float64Array(cap), size: 0 };
+}
+
+function heapPush(h, key) {
+  if (h.size === h.keys.length) {
+    const k = new Float64Array(h.keys.length * 2);
+    k.set(h.keys);
+    h.keys = k;
+  }
+  const ks = h.keys;
+  let i = h.size++;
   while (i > 0) {
     const p = (i - 1) >> 1;
-    if (h[p][0] <= h[i][0]) break;
-    [h[p], h[i]] = [h[i], h[p]];
+    if (ks[p] <= key) break;
+    ks[i] = ks[p];
     i = p;
   }
+  ks[i] = key;
 }
 
 function heapPop(h) {
-  const top = h[0];
-  const last = h.pop();
-  if (h.length) {
-    h[0] = last;
-    let i = 0;
-    for (;;) {
-      const l = 2 * i + 1, r = l + 1;
-      let m = i;
-      if (l < h.length && h[l][0] < h[m][0]) m = l;
-      if (r < h.length && h[r][0] < h[m][0]) m = r;
-      if (m === i) break;
-      [h[m], h[i]] = [h[i], h[m]];
-      i = m;
-    }
+  const ks = h.keys;
+  const top = ks[0];
+  const last = ks[--h.size];
+  const n = h.size;
+  let i = 0;
+  for (;;) {
+    const l = 2 * i + 1;
+    if (l >= n) break;
+    const c = l + 1 < n && ks[l + 1] < ks[l] ? l + 1 : l;
+    if (ks[c] >= last) break;
+    ks[i] = ks[c];
+    i = c;
   }
+  ks[i] = last;
   return top;
 }
 
@@ -41,46 +50,52 @@ export function solveSparseSpd(n, rows, b, stats) {
   const A = rows.map(r => new Map(r));
   const y = b.slice();
   const done = new Uint8Array(n);
-  const heap = [];
-  for (let i = 0; i < n; i++) heapPush(heap, [A[i].size, i]);
-  const steps = []; // [k, d, [[i, a_ik], ...]]，按消元顺序
+  const deg = new Int32Array(n); // 入堆时的度
+  const heap = createHeap(n * 2);
+  for (let i = 0; i < n; i++) { deg[i] = A[i].size; heapPush(heap, deg[i] * n + i); }
+  const steps = []; // [k, d, 邻居, 系数]，按消元顺序
   let fill = 0;
-  while (heap.length) {
-    const [deg, k] = heapPop(heap);
-    if (done[k] || deg !== A[k].size) continue;
+  while (heap.size) {
+    const key = heapPop(heap);
+    const k = key % n;
+    if (done[k] || (key - k) / n !== deg[k]) continue;
     done[k] = 1;
     const rk = A[k];
     const d = rk.get(k);
     if (!(d > 1e-18) || !Number.isFinite(d)) return null;
-    const nb = [];
-    for (const [i, v] of rk) if (i !== k) nb.push([i, v]);
-    for (const [i, ai] of nb) {
-      const ri = A[i];
+    const m = rk.size - 1;
+    const ni = new Int32Array(m), nv = new Float64Array(m);
+    let c = 0;
+    for (const [i, v] of rk) if (i !== k) { ni[c] = i; nv[c++] = v; }
+    for (let p = 0; p < m; p++) {
+      const i = ni[p], ri = A[i];
       ri.delete(k);
-      const f = ai / d;
-      for (const [j, aj] of nb) {
+      const f = nv[p] / d;
+      for (let q = 0; q < m; q++) {
+        const j = ni[q];
         const old = ri.get(j);
         if (old === undefined) {
           if (j > i) fill++;
-          ri.set(j, -f * aj);
+          ri.set(j, -f * nv[q]);
         } else {
-          ri.set(j, old - f * aj);
+          ri.set(j, old - f * nv[q]);
         }
       }
+      if (ri.size !== deg[i]) { deg[i] = ri.size; heapPush(heap, deg[i] * n + i); }
     }
-    for (const [i] of nb) heapPush(heap, [A[i].size, i]);
-    steps.push([k, d, nb]);
+    steps.push(k, d, ni, nv);
   }
-  for (const [k, d, nb] of steps) {
-    const yk = y[k] / d;
-    for (const [i, ai] of nb) y[i] -= ai * yk;
+  for (let s = 0; s < steps.length; s += 4) {
+    const k = steps[s], ni = steps[s + 2], nv = steps[s + 3];
+    const yk = y[k] / steps[s + 1];
+    for (let p = 0; p < ni.length; p++) y[ni[p]] -= nv[p] * yk;
   }
   const x = new Array(n);
-  for (let s = steps.length - 1; s >= 0; s--) {
-    const [k, d, nb] = steps[s];
+  for (let s = steps.length - 4; s >= 0; s -= 4) {
+    const k = steps[s], ni = steps[s + 2], nv = steps[s + 3];
     let v = y[k];
-    for (const [i, ai] of nb) v -= ai * x[i];
-    x[k] = v / d;
+    for (let p = 0; p < ni.length; p++) v -= nv[p] * x[ni[p]];
+    x[k] = v / steps[s + 1];
     if (!Number.isFinite(x[k])) return null;
   }
   if (stats) stats.fill = fill;
