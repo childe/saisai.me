@@ -6,9 +6,9 @@ import { emptyLibrary, addDefs, renameInLibrary, libraryDefs } from '../lib/libr
 import { makeDef, makeCircuit } from './chip-helpers.js';
 
 test('chipName falls back to the number', () => {
-  assert.equal(chipName({ n: 3 }), '组件 3');
+  assert.equal(chipName({ n: 3 }), '模块 3');
   assert.equal(chipName({ n: 3, name: '闪灯' }), '闪灯');
-  assert.equal(chipName({ n: 3, name: '' }), '组件 3');
+  assert.equal(chipName({ n: 3, name: '' }), '模块 3');
 });
 
 test('cleanName trims, drops control characters and cuts to the limit', () => {

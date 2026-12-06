@@ -12,7 +12,7 @@ export function cleanName(s) {
   const t = s.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim();
   return [...t].slice(0, CHIP_NAME_MAX).join('').trim();
 }
-export const chipName = def => (def?.name ? def.name : `组件 ${def?.n ?? ''}`.trim());
+export const chipName = def => (def?.name ? def.name : `模块 ${def?.n ?? ''}`.trim());
 // 插进 HTML / SVG 文本前转义。
 export const escapeText = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
@@ -45,7 +45,7 @@ export function chipShape(def) {
   return out;
 }
 
-const MISSING = Object.freeze({ terms: [], termPos: {}, lever: false, label: '组件' });
+const MISSING = Object.freeze({ terms: [], termPos: {}, lever: false, label: '模块' });
 const infoMemo = new WeakMap();
 
 export function partInfo(part, chips) {
@@ -53,6 +53,6 @@ export function partInfo(part, chips) {
   const def = chips?.[part.params?.ref];
   if (!def || typeof def !== 'object') return MISSING;
   let info = infoMemo.get(def);
-  if (!info) { info = Object.freeze({ ...chipShape(def), lever: false, label: '组件' }); infoMemo.set(def, info); }
+  if (!info) { info = Object.freeze({ ...chipShape(def), lever: false, label: '模块' }); infoMemo.set(def, info); }
   return info;
 }

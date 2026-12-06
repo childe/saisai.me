@@ -64,7 +64,7 @@ export function createEditor() {
 
 // 提示一句话：seq 每次加 1，同一句话连说两次也能被看到。
 const withNotice = (state, text) => ({ ...state, notice: { text, seq: (state.notice?.seq ?? 0) + 1 } });
-const TOO_BIG = '组件太大了';
+const TOO_BIG = '模块太大了';
 const CHIP_UI_OFF = { boxing: false, packDraft: null, peek: [] };
 const reverseMap = idMap => idMap.map(([a, b]) => [b, a]);
 
