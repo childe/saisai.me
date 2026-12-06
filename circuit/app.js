@@ -3,7 +3,7 @@ import { createEditor, reduce, activeSpace } from './lib/editor.js';
 import {
   hitTest, terminalPoint, snap, GRID, wirePoints, nearestOnRoute, startTrace, stepTrace, tracePath, dragSegment,
 } from './lib/geometry.js';
-import { render, miniArt, buzzerVolumes } from './view.js';
+import { render, miniArt, miniBox, buzzerVolumes } from './view.js';
 import { createBuzzer } from './sound.js';
 import { taskListHtml, parseAnswer } from './lib/taskbar.js';
 import { encodeCircuit, decodeCircuit, shareUrl, codeFromHash, copyLink, canShare, shortLink, SHORTLINK_MAX } from './lib/share.js';
@@ -415,9 +415,28 @@ window.addEventListener('pointermove', e => {
     ghost.hidden = false;
   }
   e.preventDefault();
-  ghost.style.left = `${e.clientX}px`;
-  ghost.style.top = `${e.clientY}px`;
+  placeGhost(e);
 });
+
+// 拖动中的小图按画板当前缩放显示，和落下后一样大；在画板上时对齐到落点格子。
+function placeGhost(e) {
+  const ctm = board.getScreenCTM();
+  if (!ctm) return;
+  const k = ctm.a;
+  const [bx, by, bw, bh] = miniBox(palDrag.type);
+  let ox = e.clientX, oy = e.clientY;
+  const r = board.getBoundingClientRect();
+  if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+    const [gx, gy] = snap(toGrid(e));
+    const pt = board.createSVGPoint();
+    pt.x = gx * GRID;
+    pt.y = gy * GRID;
+    ({ x: ox, y: oy } = pt.matrixTransform(ctm));
+  }
+  Object.assign(ghost.style, {
+    left: `${ox + bx * k}px`, top: `${oy + by * k}px`, width: `${bw * k}px`, height: `${bh * k}px`,
+  });
+}
 
 function endPalette(e, cancelled) {
   if (!palDrag || e.pointerId !== palDrag.id) return;

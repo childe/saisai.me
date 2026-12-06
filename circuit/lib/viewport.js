@@ -1,11 +1,11 @@
 // 画板视野：中心点 (cx, cy) 和缩放 k（屏幕像素 / SVG 单位）。size 是画板元素的像素宽高。
 import { GRID, BOARD } from './geometry.js';
 
-// 打开时看到的区域：原来 28×18 格的画板。
-export const HOME = Object.freeze({ x: 0, y: 0, w: 28 * GRID, h: 18 * GRID });
+// 打开时看到的区域：44×28 格。常见桌面屏上一格约 25 像素，元件和元件栏拖出来的小图差不多大。
+export const HOME = Object.freeze({ x: 0, y: 0, w: 44 * GRID, h: 28 * GRID });
 const WORLD = { w: BOARD.w * GRID, h: BOARD.h * GRID };
 const PAD = 6;
-export const MAX_ZOOM = 3; // 相对 HOME 视野最多放大 3 倍
+export const MAX_ZOOM = 4.5; // 相对 HOME 视野最多放大 4.5 倍，和原来 28×18 格放大 3 倍差不多
 export const MIN_GRID_PX = 8; // 屏幕再小，一格也不小于 8 像素；装不下的部分靠拖动查看
 
 // 把矩形 r 整个装进 size，留 PAD 像素边。

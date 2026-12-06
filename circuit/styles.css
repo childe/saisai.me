@@ -267,13 +267,11 @@ body {
 .confirm-box p { font-size: 1.2rem; margin: 0 0 14px; }
 .confirm-actions { display: flex; gap: 12px; justify-content: center; }
 
+/* 位置和宽高由 app.js 按画板缩放设置 */
 #ghost {
   position: fixed;
-  width: 120px;
-  height: 60px;
   pointer-events: none;
   opacity: 0.8;
-  transform: translate(-50%, -50%);
   z-index: 10;
 }
 #ghost[hidden] { display: none; }
