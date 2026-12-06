@@ -32,10 +32,13 @@ export const PHYS = Object.freeze({
   CAP_FULL_V: 3,
 });
 
+// 元件栏按这个顺序排，同类放一起：电源｜开关｜用电器｜电阻和保护｜电表。
 export const PART_TYPES = Object.freeze([
-  'battery', 'lamp', 'switch', 'led', 'resistor', 'motor',
-  'buzzer', 'rheostat', 'spdt', 'ammeter', 'voltmeter', 'fuse',
-  'relay', 'button', 'dpdt', 'display', 'capacitor',
+  'battery',
+  'switch', 'button', 'spdt', 'dpdt', 'relay',
+  'lamp', 'led', 'motor', 'buzzer', 'display',
+  'resistor', 'rheostat', 'capacitor', 'fuse',
+  'ammeter', 'voltmeter',
 ]);
 
 const two = (t0, t1) => ({ terms: [t0, t1], termPos: { [t0]: [-2, 0], [t1]: [2, 0] } });
