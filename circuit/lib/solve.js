@@ -1,6 +1,6 @@
 // 电路求解：连通分量 + 节点分析（诺顿等效电池，无附加行）。
 import { PARTS, PHYS, wireR } from './parts.js';
-import { solveLinear } from './linalg.js';
+import { solveSparseSpd } from './sparse.js';
 import { terminalPoint } from './geometry.js';
 
 export function brokenKeyOf(broken) {
@@ -125,19 +125,20 @@ const capV0 = (p, cap) => cap.caps[p.id] ?? 0;
 
 // 求解一个含电池（或带电电容）的分量。ledVd：LED id → 线性化工作点；cap：{ caps: 电容电压, h: 步长 }。返回 {nodeKey: V} 或 null。
 // 跨两个分量的元件（继电器）只盖两端都在本分量里的电导：不在 idx 里的端点会被当成参考地。
-function solveComponent(nodeKeys, parts, wires, broken, on, ref, ledVd, cap) {
+function solveComponent(nodeKeys, parts, wires, broken, on, ref, ledVd, cap, linear) {
   const inside = new Set(nodeKeys);
   const idx = new Map();
   for (const k of nodeKeys) if (k !== ref) idx.set(k, idx.size);
   const m = idx.size;
-  const G = Array.from({ length: m }, () => new Array(m).fill(0));
+  const G = Array.from({ length: m }, () => new Map()); // 稀疏行：列号 → 电导
   const I = new Array(m).fill(0);
   const at = k => (idx.has(k) ? idx.get(k) : -1);
+  const add = (i, j, g) => G[i].set(j, (G[i].get(j) ?? 0) + g);
   const stampG = (x, y, g) => {
     const i = at(x), j = at(y);
-    if (i >= 0) G[i][i] += g;
-    if (j >= 0) G[j][j] += g;
-    if (i >= 0 && j >= 0) { G[i][j] -= g; G[j][i] -= g; }
+    if (i >= 0) add(i, i, g);
+    if (j >= 0) add(j, j, g);
+    if (i >= 0 && j >= 0) { add(i, j, -g); add(j, i, -g); }
   };
   const stampI = (from, to, cur) => { // 电流 cur 从 from 节点经源注入 to 节点
     const i = at(from), j = at(to);
@@ -146,7 +147,7 @@ function solveComponent(nodeKeys, parts, wires, broken, on, ref, ledVd, cap) {
   };
   // GMIN 是对地电导；连接点不贡献电导，跳过它的端点。
   const nodeTerms = new Set(parts.filter(p => p.type === 'node').map(p => key(p.id, 'o')));
-  for (const [k, i] of idx) if (!nodeTerms.has(k)) G[i][i] += PHYS.GMIN;
+  for (const [k, i] of idx) if (!nodeTerms.has(k)) add(i, i, PHYS.GMIN);
   for (const p of parts) {
     for (const [t0, t1, g] of conductancesOf(p, broken, on)) {
       const a = key(p.id, t0), b = key(p.id, t1);
@@ -168,7 +169,7 @@ function solveComponent(nodeKeys, parts, wires, broken, on, ref, ledVd, cap) {
     }
   }
   for (const w of wires) stampG(key(w.a.part, w.a.term), key(w.b.part, w.b.term), 1 / wireR(w));
-  const x = m ? solveLinear(G, I) : [];
+  const x = m ? linear(m, G, I) : [];
   if (!x) return null;
   const V = { [ref]: 0 };
   for (const [k, i] of idx) V[k] = x[i];
@@ -176,12 +177,12 @@ function solveComponent(nodeKeys, parts, wires, broken, on, ref, ledVd, cap) {
 }
 
 // LED 牛顿迭代；没有 LED 时只解一次。未收敛返回 null。
-function solveWithLeds(nodeKeys, parts, wires, broken, on, ref, maxIter, cap) {
+function solveWithLeds(nodeKeys, parts, wires, broken, on, ref, maxIter, cap, linear) {
   const leds = parts.filter(p => p.type === 'led' && !broken.has(p.id));
   const ledVd = new Map(leds.map(p => [p.id, 0]));
-  if (!leds.length) return solveComponent(nodeKeys, parts, wires, broken, on, ref, ledVd, cap);
+  if (!leds.length) return solveComponent(nodeKeys, parts, wires, broken, on, ref, ledVd, cap, linear);
   for (let it = 0; it < maxIter; it++) {
-    const V = solveComponent(nodeKeys, parts, wires, broken, on, ref, ledVd, cap);
+    const V = solveComponent(nodeKeys, parts, wires, broken, on, ref, ledVd, cap, linear);
     if (!V) return null;
     let converged = true;
     for (const p of leds) {
@@ -263,11 +264,13 @@ export function connectivity(circuit) {
 
 // opts.on：吸合的继电器 id 集合；opts.maxIter：LED 迭代上限；
 // opts.caps：电容 id → 上一步电压；opts.h：电容步长（秒），默认 CAP_H 表示「这一瞬间」。
+// opts.linear：线性方程组求解函数，测试里用来对照稠密解。
 export function solve(circuit, broken = new Set(), opts = {}) {
   const bk = brokenKeyOf(broken);
   const on = opts.on ?? new Set();
   const cap = { caps: opts.caps ?? {}, h: opts.h ?? PHYS.CAP_H };
   const rk = relayKeyOf(on);
+  const linear = opts.linear ?? solveSparseSpd;
   const { allWires, groups, find } = split(circuit);
   // 元件挂到它每一组端点所在的分量下；继电器可能同时挂在两个分量。
   const partsByRoot = new Map();
@@ -278,10 +281,11 @@ export function solve(circuit, broken = new Set(), opts = {}) {
       partsByRoot.get(r).push(p);
     }
   }
+  const partIds = new Set(circuit.parts.map(p => p.id));
   const wiresByRoot = new Map();
   for (const w of allWires) {
     const a = key(w.a.part, w.a.term);
-    if (!circuit.parts.some(p => p.id === w.a.part)) continue;
+    if (!partIds.has(w.a.part)) continue;
     const r = find(a);
     if (!wiresByRoot.has(r)) wiresByRoot.set(r, []);
     wiresByRoot.get(r).push(w);
@@ -295,7 +299,7 @@ export function solve(circuit, broken = new Set(), opts = {}) {
     const charged = ps.find(p => p.type === 'capacitor' && !broken.has(p.id) && Math.abs(capV0(p, cap)) > 1e-9);
     if (!bat && !charged) { for (const k of g) nodes[k] = 0; continue; }
     const ref = bat ? key(bat.id, 'n') : key(charged.id, 'b');
-    const V = solveWithLeds(g, ps, wiresByRoot.get(root) ?? [], broken, on, ref, opts.maxIter ?? 100, cap);
+    const V = solveWithLeds(g, ps, wiresByRoot.get(root) ?? [], broken, on, ref, opts.maxIter ?? 100, cap, linear);
     if (!V) return failed(circuit, bk, rk);
     for (const k of g) {
       if (!Number.isFinite(V[k])) return failed(circuit, bk, rk);
