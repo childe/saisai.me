@@ -233,14 +233,14 @@ const labelOf = (circuit, id) => {
 export function packMessage(circuit, fail) {
   switch (fail?.reason) {
     case 'empty': return '框里没有零件';
-    case 'noPins': return '芯片还没有引脚：用导线连到框外，或者点框里的接线点';
+    case 'noPins': return '组件还没有引脚：用导线连到框外，或者点框里的接线点';
     case 'forbidden': return `把${labelOf(circuit, fail.part)}移到框外`;
     case 'junction': return `${labelOf(circuit, fail.part)}和${labelOf(circuit, fail.other)}的接线点叠在一起，先拉开再用导线连`;
-    case 'pinClash': return '芯片的引脚会碰到别的接线点，先挪开一点';
-    case 'tooBig': return '芯片太大了';
-    case 'offBoard': return '拆开后会超出画布，先把芯片往中间挪';
+    case 'pinClash': return '组件的引脚会碰到别的接线点，先挪开一点';
+    case 'tooBig': return '组件太大了';
+    case 'offBoard': return '拆开后会超出画布，先把组件往中间挪';
     case 'clash': return '拆开的零件会碰到别的接线点，先挪开一点';
-    case 'pinStack': return '芯片引脚上叠着别的接线点，拆开后连法会变，先拉开再用导线连';
+    case 'pinStack': return '组件引脚上叠着别的接线点，拆开后连法会变，先拉开再用导线连';
     default: return '';
   }
 }

@@ -226,7 +226,7 @@ test('budget is checked on pack, place and collect', () => {
   let s = reduce(createEditor(), { type: 'setLibrary', library: addDefs(emptyLibrary(), chips, 'k7') });
   const n0 = free(s).circuit.parts.length;
   s = reduce(s, { type: 'placeChip', ref: 'k7', x: 40, y: 20 });
-  assert.equal(s.notice.text, '芯片太大了');
+  assert.equal(s.notice.text, '组件太大了');
   assert.equal(free(s).circuit.parts.length, n0);
   // 收：作品里有这种实例（直接塞进空间，不求解）
   const big = makeCircuit({
@@ -238,11 +238,11 @@ test('budget is checked on pack, place and collect', () => {
   s = { ...base, free: { ...base.free, circuit: big, history: [] } };
   const lib = s.library;
   s = reduce(s, { type: 'collectChip', id: 'p1' });
-  assert.equal(s.notice.text, '芯片太大了');
+  assert.equal(s.notice.text, '组件太大了');
   assert.equal(s.library, lib);
   // 打包：框住两个大芯片
   s = play(s, { type: 'startBox' }, { type: 'boxDrawn', rect: { x0: 25, y0: 15, x1: 45, y1: 25 } });
-  assert.equal(s.notice.text, '芯片太大了');
+  assert.equal(s.notice.text, '组件太大了');
   assert.equal(s.packDraft, null);
   assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0} ms`);
 });

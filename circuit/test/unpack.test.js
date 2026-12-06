@@ -92,7 +92,7 @@ test('unpack refuses off-board and clashes', () => {
   const snap = cloneCircuit(off);
   assert.equal(unpackChip(off, 'p9').error.reason, 'offBoard');
   assert.deepEqual(off, snap);
-  assert.equal(packMessage(off, { reason: 'offBoard' }), '拆开后会超出画布，先把芯片往中间挪');
+  assert.equal(packMessage(off, { reason: 'offBoard' }), '拆开后会超出画布，先把组件往中间挪');
   // 内部 p2 拆开后 a 端在 (18,10)；外部 p5.b 正好在那里，拆开前不连通。
   const clash = makeCircuit({
     parts: [['p1', 'battery', 10, 30], ['p5', 'resistor', 16, 10, 0], ['p9', 'chip', 23, 10, 0, { ref: 'kR' }]],
@@ -174,7 +174,7 @@ test('unpack refuses a pin with two stacked terminals', () => {
   const u = unpackChip(c, 'p9');
   assert.equal(u.error?.reason, 'pinStack');
   assert.deepEqual(c, snap);
-  assert.equal(packMessage(c, u.error), '芯片引脚上叠着别的接线点，拆开后连法会变，先拉开再用导线连');
+  assert.equal(packMessage(c, u.error), '组件引脚上叠着别的接线点，拆开后连法会变，先拉开再用导线连');
 });
 
 test('unpack keeps a star when the pin is not the center', async () => {

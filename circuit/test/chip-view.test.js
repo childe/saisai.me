@@ -22,7 +22,7 @@ const count = (s, re) => (s.match(re) || []).length;
 test('drawChip shows icon, number and pin labels', () => {
   const def = outer();
   const html = drawChip(chipPart('p9', 'kOuter', 0, 0), def, 'cartoon');
-  assert.ok(html.includes('芯片 3'));
+  assert.ok(html.includes('组件 3'));
   assert.ok(html.includes(CHIP_ICONS[5]));
   assert.equal(count(html, /class="pin-no"/g), def.pins.length);
   assert.equal(count(html, /class="term"/g), def.pins.length);
@@ -67,17 +67,17 @@ test('peek stack pushes, pops and closes', () => {
 test('palette lists library chips only in free mode', () => {
   let s = createEditor();
   const html0 = paletteHtml(s, s.free);
-  assert.ok(html0.includes('我的芯片'));
-  assert.ok(html0.includes('点顶栏的做芯片，把一块电路打包'));
+  assert.ok(html0.includes('我的组件'));
+  assert.ok(html0.includes('点顶栏的做组件，把一块电路打包'));
   s = reduce(s, { type: 'setLibrary', library: addDefs(emptyLibrary(), chipsOf(inner(), outer()), 'kOuter') });
   const html = paletteHtml(s, s.free);
   assert.equal(count(html, /data-chip="/g), 1);
   assert.ok(html.includes('data-chip="kOuter"'));
   assert.ok(html.includes('data-chip-del="kOuter"'));
-  assert.ok(html.includes('芯片 3'));
+  assert.ok(html.includes('组件 3'));
   const t = reduce(s, { type: 'setMode', mode: 'task' });
   const th = paletteHtml(t, t.task);
-  assert.ok(!th.includes('我的芯片'));
+  assert.ok(!th.includes('我的组件'));
   assert.ok(!th.includes('data-chip'));
 });
 
@@ -85,7 +85,7 @@ test('chip panel offers peek, unpack, collect, rotate and delete', () => {
   const s = withChips();
   const p = s.free.circuit.parts.find(x => x.id === 'p9');
   const html = chipPanelHtml(s, p, outer());
-  assert.ok(html.includes('<h2>芯片 3</h2>'));
+  assert.ok(html.includes('<h2>组件 3</h2>'));
   for (const a of ['peek', 'unpack', 'collect', 'rotate', 'deletePart']) assert.ok(html.includes(`data-action="${a}"`), a);
   const s2 = reduce(s, { type: 'collectChip', id: 'p9' });
   assert.ok(!chipPanelHtml(s2, p, outer()).includes('data-action="collect"'));
@@ -93,7 +93,7 @@ test('chip panel offers peek, unpack, collect, rotate and delete', () => {
 
 test('pack box lists icons and colors', () => {
   const html = packBoxHtml({ rect: { x0: 0, y0: 0, x1: 1, y1: 1 }, n: 4 }, 2, 5);
-  assert.ok(html.includes('芯片 4'));
+  assert.ok(html.includes('组件 4'));
   assert.equal(count(html, /data-icon="/g), 12);
   assert.equal(count(html, /data-color="/g), 8);
   assert.ok(html.includes('data-pack="ok"'));

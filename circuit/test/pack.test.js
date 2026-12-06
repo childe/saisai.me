@@ -144,7 +144,7 @@ test('pack rejects empty, forbidden and pinless boxes', () => {
   assert.equal(packMessage(lamp, f), '把小灯泡移到框外');
   const alone = makeCircuit({ parts: [['p1', 'resistor', 20, 10]] });
   assert.equal(checkPack(alone, box(17, 7, 23, 13)).reason, 'noPins');
-  assert.equal(packMessage(alone, { reason: 'noPins' }), '芯片还没有引脚：用导线连到框外，或者点框里的接线点');
+  assert.equal(packMessage(alone, { reason: 'noPins' }), '组件还没有引脚：用导线连到框外，或者点框里的接线点');
   assert.equal(packMessage(alone, { reason: 'empty' }), '框里没有零件');
   assert.ok(packChip(alone, box(17, 7, 23, 13), META).error);
 });
@@ -170,7 +170,7 @@ test('pack rejects a pin landing on an outer terminal', () => {
   });
   const f = checkPack(c, box(19, 7, 21, 13));
   assert.equal(f.reason, 'pinClash');
-  assert.equal(packMessage(c, f), '芯片的引脚会碰到别的接线点，先挪开一点');
+  assert.equal(packMessage(c, f), '组件的引脚会碰到别的接线点，先挪开一点');
 });
 
 test('pack keeps behaviour: resistors', async () => {

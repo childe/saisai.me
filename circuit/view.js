@@ -174,11 +174,11 @@ export function paletteHtml(state, space) {
       `${n !== null ? `<span class="count">×${n}</span>` : ''}${miniArt(t, state.style)}<div class="name">${PARTS[t].label}</div></div>`;
   }).join('');
   if (state.mode !== 'free') return html;
-  html += '<div class="pal-group">我的芯片</div>';
+  html += '<div class="pal-group">我的组件</div>';
   const chips = visibleChips(state.library);
-  if (!chips.length) return html + '<div class="pal-note">点顶栏的做芯片，把一块电路打包</div>';
+  if (!chips.length) return html + '<div class="pal-note">点顶栏的做组件，把一块电路打包</div>';
   return html + chips.map(d => `<div class="pal-item chip" data-chip="${d.id}">` +
-    `<button class="pal-del" data-chip-del="${d.id}" aria-label="从我的芯片里删掉">×</button>` +
+    `<button class="pal-del" data-chip-del="${d.id}" aria-label="从我的组件里删掉">×</button>` +
     `${chipMiniArt(d)}<div class="name">${CHIP_ICONS[d.icon] ?? ''} ${escapeText(chipName(d))}</div></div>`).join('');
 }
 
@@ -195,14 +195,14 @@ function renderPalette(dom, state, space) {
 // 选中芯片时的面板。
 export function chipPanelHtml(state, p, def) {
   const inLib = visibleChips(state.library).some(d => d.id === p.params.ref);
-  const title = def ? escapeText(chipName(def)) : '芯片';
+  const title = def ? escapeText(chipName(def)) : '组件';
   let html = `<h2>${title}</h2>`;
   if (def) {
     html += `<div class="row"><input class="chip-name-input" type="text" maxlength="${CHIP_NAME_MAX}" ` +
-      `placeholder="芯片 ${def.n}" value="${escapeText(def.name ?? '')}" aria-label="芯片名字">` +
+      `placeholder="组件 ${def.n}" value="${escapeText(def.name ?? '')}" aria-label="组件名字">` +
       '<button class="btn" data-action="rename">改名</button></div>';
     html += '<div class="row"><button class="btn" data-action="peek">看里面</button><button class="btn" data-action="unpack">拆开</button></div>';
-    if (!inLib) html += '<div class="row"><button class="btn" data-action="collect">收进我的芯片</button></div>';
+    if (!inLib) html += '<div class="row"><button class="btn" data-action="collect">收进我的组件</button></div>';
   }
   return html + '<div class="row"><button class="btn" data-action="rotate">旋转 90°</button><button class="btn danger" data-action="deletePart">删除</button></div>';
 }
@@ -211,8 +211,8 @@ export function chipPanelHtml(state, p, def) {
 export function packBoxHtml(draft, icon = 0, color = 0, pins = null, name = '') {
   const hint = pins === null ? '' : `<p class="pack-hint">引脚 ${pins} 个。点框里的圆圈可以加上或去掉引脚</p>`;
   return '<div class="confirm-box pack-box">' +
-    `<p><input class="chip-name-input" data-pack-name type="text" maxlength="${CHIP_NAME_MAX}" placeholder="芯片 ${draft.n}" ` +
-    `value="${escapeText(name)}" aria-label="芯片名字"></p>${hint}` +
+    `<p><input class="chip-name-input" data-pack-name type="text" maxlength="${CHIP_NAME_MAX}" placeholder="组件 ${draft.n}" ` +
+    `value="${escapeText(name)}" aria-label="组件名字"></p>${hint}` +
     `<div class="pick-row">${CHIP_ICONS.map((ic, i) => `<button class="btn pick${i === icon ? ' on' : ''}" data-icon="${i}">${ic}</button>`).join('')}</div>` +
     `<div class="pick-row">${CHIP_COLORS.map((c, i) => `<button class="btn pick swatch${i === color ? ' on' : ''}" data-color="${i}" style="background:${c}" aria-label="颜色 ${i + 1}"></button>`).join('')}</div>` +
     '<div class="confirm-actions"><button class="btn on" data-pack="ok">确定</button><button class="btn" data-pack="cancel">取消</button></div></div>';
@@ -243,7 +243,7 @@ function renderChipView(dom, state, space) {
     `<button class="btn" data-peek-back${state.peek.length > 1 ? '' : ' hidden'}>← 返回</button>` +
     `<h2>${CHIP_ICONS[def.icon] ?? ''} ${escapeText(chipName(def))}</h2><button class="btn" data-peek-close>关闭</button></div>` +
     `<div class="chip-view-body">${chipViewSvg(def, space.circuit.chips, state.style)}</div>` +
-    '<p class="chip-view-note">只能看，不能改。点里面的芯片可以接着往里看。</p></div>';
+    '<p class="chip-view-note">只能看，不能改。点里面的组件可以接着往里看。</p></div>';
 }
 
 function renderPanel(dom, state, space) {
