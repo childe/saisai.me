@@ -1,6 +1,7 @@
 // 电路数据模型与不可变编辑操作。
 import { PARTS, defaultParams, isValidParam, wireR } from './parts.js';
 import { wirePoints, nearestOnRoute, splitRoute, joinRoute } from './geometry.js';
+import { partInfo } from './chip-shape.js';
 
 export function createCircuit() {
   return { rev: 0, topoRev: 0, nextId: 1, parts: [], wires: [] };
@@ -110,7 +111,7 @@ export function removePart(c, id) {
 
 const validEnd = (c, e) => {
   const p = e && findPart(c, e.part);
-  return !!p && PARTS[p.type].terms.includes(e.term);
+  return !!p && partInfo(p, c.chips).terms.includes(e.term);
 };
 const sameEnd = (x, y) => x.part === y.part && x.term === y.term;
 

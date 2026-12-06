@@ -6,7 +6,10 @@ import {
 import { render, miniArt, buzzerVolumes } from './view.js';
 import { createBuzzer } from './sound.js';
 import { taskListHtml, parseAnswer } from './lib/taskbar.js';
-import { encodeCircuit, decodeCircuit, shareUrl, codeFromHash, copyLink, canShare, shortLink } from './lib/share.js';
+import { encodeCircuit, decodeCircuit, shareUrl, codeFromHash, copyLink, canShare, shortLink, SHORTLINK_MAX } from './lib/share.js';
+import { loadLibrary, saveLibrary, libraryDefs } from './lib/library.js';
+import { chipMiniArt } from './lib/chip-art.js';
+import { pinCandidates } from './lib/pack.js';
 import { isTextEntry } from './lib/keys.js';
 import { HOME, fitView, clampView, viewBox, zoomAt, panBy, contentRect } from './lib/viewport.js';
 
@@ -33,16 +36,34 @@ const dom = {
   shareBtn: $('#shareBtn'),
   toast: $('#toast'),
   shareBox: $('#shareBox'),
+  chipBtn: $('#chipBtn'),
+  packBox: $('#packBox'),
+  chipView: $('#chipView'),
+  // 打包面板上选中的图标、颜色（下标）。
+  packPick: { icon: 0, color: 0, name: '' },
+  packPins: () => pinPicks().filter(p => p.on).length,
 };
 const ghost = $('#ghost');
 
 let state = createEditor();
 
+// 「我的芯片」存在浏览器里；访问 localStorage 本身也可能抛异常（禁用存储的无痕窗口）。
+const storage = (() => {
+  try { return globalThis.localStorage ?? null; } catch { return null; }
+})();
+
 export function dispatch(action) {
   const next = reduce(state, action);
   if (next === state) return;
+  const prev = state;
   state = next;
   render(dom, state);
+  // 启动时读出来的库不用马上写回去。
+  if (state.library !== prev.library && action.type !== 'setLibrary') saveLibrary(storage, state.library);
+  if (state.notice && state.notice.seq !== prev.notice?.seq) showToast(state.notice.text);
+  board.closest('.stage')?.classList.toggle('boxing', !!state.boxing);
+  if (!state.boxing && gesture?.box) { gesture = null; setOverlay(''); }
+  if (state.packDraft !== prev.packDraft) drawPinPicker();
   // 换模式、换关、重来一关：视野回到能看全电路的位置。
   const key = spaceKey(state);
   if (key !== lastSpaceKey) { lastSpaceKey = key; fitContent(); }
@@ -115,8 +136,41 @@ const circuit = () => activeSpace(state).circuit;
 // 手势在按下时锁定命中类型（gesture.hit.kind），移动中不改判。
 let gesture = null;
 
+// 清空叠加层时，打包面板还开着就留下引脚圆圈。
 function setOverlay(html) {
-  dom.overlay.innerHTML = html;
+  dom.overlay.innerHTML = html || pinPickerHtml();
+}
+
+// 打包面板打开时：画出框，框里的接线点画成圆圈。实心的是引脚（自动的不能取消），空心的点一下变成引脚。
+const PIN_PICK_R = 0.6;
+function pinPicks() {
+  const d = state.packDraft;
+  if (!d) return [];
+  const extra = new Set(d.extra.map(p => `${p.part}.${p.term}`));
+  return pinCandidates(circuit(), d.rect).map(p => ({ ...p, on: p.auto || extra.has(`${p.part}.${p.term}`) }));
+}
+function drawPinPicker() {
+  setOverlay('');
+}
+function pinPickerHtml() {
+  const d = state.packDraft;
+  if (!d) return '';
+  const { x0, y0, x1, y1 } = d.rect;
+  let html = `<rect class="box-rect" x="${Math.min(x0, x1) * GRID}" y="${Math.min(y0, y1) * GRID}" ` +
+    `width="${Math.abs(x1 - x0) * GRID}" height="${Math.abs(y1 - y0) * GRID}" rx="8"/>`;
+  for (const p of pinPicks()) {
+    const cls = p.auto ? 'pin-pick auto' : p.on ? 'pin-pick on' : 'pin-pick';
+    html += `<circle class="${cls}" cx="${p.at[0] * GRID}" cy="${p.at[1] * GRID}" r="${0.42 * GRID}"/>`;
+  }
+  return html;
+}
+function pickPinAt(g) {
+  let best = null, bestD = PIN_PICK_R;
+  for (const p of pinPicks()) {
+    const d = Math.hypot(p.at[0] - g[0], p.at[1] - g[1]);
+    if (d <= bestD) { best = p; bestD = d; }
+  }
+  return best;
 }
 
 const toPts = pts => pts.map(([x, y]) => `${x * GRID},${y * GRID}`).join(' ');
@@ -128,7 +182,7 @@ const sameEnd = (a, b) => a.part !== undefined && a.part === b.part && a.term ==
 function dropTarget(g, from) {
   const target = hitTest(circuit(), g, scale());
   if (target?.kind === 'terminal' && !sameEnd(from, target)) {
-    const pt = terminalPoint(partById(target.part), target.term);
+    const pt = terminalPoint(partById(target.part), target.term, circuit().chips);
     return {
       end: { part: target.part, term: target.term },
       pt,
@@ -168,6 +222,20 @@ board.addEventListener('pointerdown', e => {
   }
   if (gesture || pinch || pointers.size > 2) return;
   const g = toGrid(e);
+  if (state.packDraft) {
+    // 打包面板打开时：点框里的接线点加或去掉引脚，别的点击不动电路。
+    const p = pickPinAt(g);
+    if (p && !p.auto) dispatch({ type: 'togglePin', part: p.part, term: p.term });
+    e.preventDefault();
+    return;
+  }
+  if (state.boxing) {
+    // 框选：按下记起点，移动时画虚线框，松开交给 boxDrawn。
+    gesture = { id: e.pointerId, box: true, start: g, end: g, hit: null };
+    try { board.setPointerCapture(e.pointerId); } catch { /* 忽略 */ }
+    e.preventDefault();
+    return;
+  }
   const c = circuit();
   const selWire = state.selection?.kind === 'wire' ? state.selection.id : null;
   const hit = hitTest(c, g, scale(), selWire);
@@ -182,7 +250,7 @@ board.addEventListener('pointerdown', e => {
     gesture.last = [p.x, p.y];
   } else if (hit?.kind === 'terminal') {
     gesture.from = { part: hit.part, term: hit.term };
-    gesture.trace = startTrace(terminalPoint(c.parts.find(x => x.id === hit.part), hit.term));
+    gesture.trace = startTrace(terminalPoint(c.parts.find(x => x.id === hit.part), hit.term, c.chips));
   } else if (hit?.kind === 'handle') {
     const w = c.wires.find(x => x.id === hit.wire);
     gesture.base = wirePoints(c, w);
@@ -217,6 +285,13 @@ board.addEventListener('pointermove', e => {
     return;
   }
   if (!gesture || e.pointerId !== gesture.id) return;
+  if (gesture.box) {
+    gesture.end = toGrid(e);
+    const [x0, y0] = gesture.start, [x1, y1] = gesture.end;
+    setOverlay(`<rect class="box-rect" x="${Math.min(x0, x1) * GRID}" y="${Math.min(y0, y1) * GRID}" ` +
+      `width="${Math.abs(x1 - x0) * GRID}" height="${Math.abs(y1 - y0) * GRID}" rx="8"/>`);
+    return;
+  }
   if (gesture.pressed) {
     const r = board.getBoundingClientRect();
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) releaseButton(gesture);
@@ -276,6 +351,12 @@ function endGesture(e, cancelled) {
   if (gs.pressed !== undefined) { releaseButton(gs); return; }
   if (cancelled) return;
   const g = toGrid(e);
+  if (gs.box) {
+    const [x0, y0] = gs.start;
+    if (Math.hypot(g[0] - x0, g[1] - y0) < 0.5) return; // 只是点了一下，不算框
+    dispatch({ type: 'boxDrawn', rect: { x0, y0, x1: g[0], y1: g[1] } });
+    return;
+  }
   if (!hit) {
     if (!moved) dispatch({ type: 'select', target: null });
     return;
@@ -315,9 +396,11 @@ let palDrag = null;
 const paletteEl = dom.palette;
 
 paletteEl.addEventListener('pointerdown', e => {
+  const del = e.target.closest('[data-chip-del]');
+  if (del) { e.preventDefault(); dispatch({ type: 'deleteLibraryChip', id: del.dataset.chipDel }); return; }
   const item = e.target.closest('.pal-item');
   if (!item || item.classList.contains('empty') || palDrag) return;
-  palDrag = { id: e.pointerId, type: item.dataset.type, sx: e.clientX, sy: e.clientY, active: false };
+  palDrag = { id: e.pointerId, type: item.dataset.type, chip: item.dataset.chip, sx: e.clientX, sy: e.clientY, active: false };
   try { paletteEl.setPointerCapture(e.pointerId); } catch { /* 忽略 */ }
 });
 
@@ -328,7 +411,7 @@ window.addEventListener('pointermove', e => {
     const dx = e.clientX - palDrag.sx, dy = e.clientY - palDrag.sy;
     if (Math.hypot(dx, dy) < DRAG_PX) return;
     palDrag.active = true;
-    ghost.innerHTML = miniArt(palDrag.type, state.style);
+    ghost.innerHTML = palDrag.chip ? chipMiniArt(libraryDefs(state.library)[palDrag.chip]) : miniArt(palDrag.type, state.style);
     ghost.hidden = false;
   }
   e.preventDefault();
@@ -338,7 +421,7 @@ window.addEventListener('pointermove', e => {
 
 function endPalette(e, cancelled) {
   if (!palDrag || e.pointerId !== palDrag.id) return;
-  const { type, active } = palDrag;
+  const { type, chip, active } = palDrag;
   palDrag = null;
   ghost.hidden = true;
   ghost.innerHTML = '';
@@ -346,7 +429,8 @@ function endPalette(e, cancelled) {
   const r = board.getBoundingClientRect();
   if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
   const [x, y] = snap(toGrid(e));
-  dispatch({ type: 'place', partType: type, x, y });
+  if (chip) dispatch({ type: 'placeChip', ref: chip, x, y });
+  else dispatch({ type: 'place', partType: type, x, y });
 }
 window.addEventListener('pointerup', e => endPalette(e, false));
 window.addEventListener('pointercancel', e => endPalette(e, true));
@@ -367,6 +451,13 @@ dom.panel.addEventListener('click', e => {
     case 'rotate': dispatch({ type: 'rotate', id }); break;
     case 'deletePart': dispatch({ type: 'deletePart', id }); break;
     case 'deleteWire': dispatch({ type: 'deleteWire', id }); break;
+    case 'peek': {
+      const ref = partById(id)?.params?.ref;
+      if (ref) dispatch({ type: 'peekChip', ref });
+      break;
+    }
+    case 'unpack': dispatch({ type: 'unpack', id }); break;
+    case 'collect': dispatch({ type: 'collectChip', id }); break;
     default:
   }
 });
@@ -385,28 +476,84 @@ for (const b of dom.styleButtons) b.addEventListener('click', () => dispatch({ t
 dom.undoBtn.addEventListener('click', () => dispatch({ type: 'undo' }));
 dom.clearBtn.addEventListener('click', () => dispatch({ type: 'askClear' }));
 dom.muteBtn.addEventListener('click', () => dispatch({ type: 'toggleMute' }));
+// ---------- 芯片 ----------
+dom.chipBtn.addEventListener('click', () => dispatch({ type: state.boxing || state.packDraft ? 'cancelBox' : 'startBox' }));
+dom.packBox.addEventListener('click', e => {
+  const icon = e.target.closest('[data-icon]'), color = e.target.closest('[data-color]'), act = e.target.closest('[data-pack]');
+  if (icon || color) {
+    const key = icon ? 'icon' : 'color';
+    const el = icon ?? color;
+    dom.packPick[key] = Number(el.dataset[key]);
+    for (const b of dom.packBox.querySelectorAll(`[data-${key}]`)) b.classList.toggle('on', b === el);
+    return;
+  }
+  if (!act) return;
+  if (act.dataset.pack === 'cancel') { dom.packPick.name = ''; dispatch({ type: 'cancelBox' }); return; }
+  const id = `k${Math.random().toString(36).slice(2, 12).padEnd(10, '0')}`;
+  dispatch({ type: 'pack', id, icon: dom.packPick.icon, color: dom.packPick.color, name: dom.packPick.name });
+  dom.packPick.name = '';
+});
+// 面板标题就是模块名字：回车或点别处就改名，Esc 放弃。
+dom.panel.addEventListener('keydown', e => {
+  if (!e.target.matches('.chip-title')) return;
+  if (e.key === 'Enter') e.target.blur();
+  if (e.key === 'Escape') { e.target.value = e.target.defaultValue; e.target.blur(); }
+});
+dom.panel.addEventListener('change', e => {
+  if (!e.target.matches('.chip-title')) return;
+  const ref = state.selection?.kind === 'part' ? partById(state.selection.id)?.params?.ref : null;
+  if (ref) dispatch({ type: 'renameChip', id: ref, name: e.target.value });
+});
+// 打包面板里打的名字记下来：点引脚会重画面板，名字不能丢。
+dom.packBox.addEventListener('input', e => {
+  if (e.target.matches('[data-pack-name]')) dom.packPick.name = e.target.value;
+});
+dom.chipView.addEventListener('click', e => {
+  if (e.target.closest('[data-peek-close]')) { dispatch({ type: 'peekClose' }); return; }
+  if (e.target.closest('[data-peek-back]')) { dispatch({ type: 'peekBack' }); return; }
+  const g = e.target.closest('[data-peek]');
+  if (g) { dispatch({ type: 'peekChip', ref: g.dataset.peek }); return; }
+  if (e.target === dom.chipView) dispatch({ type: 'peekClose' });
+});
+
 dom.confirm.addEventListener('click', e => {
   const b = e.target.closest('[data-confirm]');
   if (b) dispatch({ type: b.dataset.confirm === 'yes' ? 'confirmClear' : 'cancelClear' });
 });
 
 // ---------- 分享 ----------
+// 提示条停留时间按字数算：3 秒起，每个字加 0.25 秒，最长 10 秒；点一下提前关掉。
 let toastTimer = null;
+const toastMs = text => Math.min(10000, 3000 + 250 * [...text].length);
+function hideToast() {
+  clearTimeout(toastTimer);
+  dom.toast.hidden = true;
+}
 function showToast(text) {
   dom.toast.textContent = text;
   dom.toast.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { dom.toast.hidden = true; }, 2500);
+  toastTimer = setTimeout(hideToast, toastMs(text));
 }
+dom.toast.addEventListener('click', hideToast);
 
 // 链接只记录点分享那一刻的电路，地址栏不动。优先用短链，短链服务不可用时退回把电路写在 # 后面的长链接。copyLink 要在点击回调里同步发起（Safari 的剪贴板限制）。
 dom.shareBtn.addEventListener('click', () => {
   const c = state.free.circuit;
   if (!c.parts.length) { showToast('先搭一个电路再分享'); return; }
   if (!canShare()) { showToast('这个浏览器太旧，不能分享'); return; }
-  const urlPromise = encodeCircuit(c).then(async code => (await shortLink(location.origin, code)) ?? shareUrl(location.href, code));
+  // 短链服务一条最多收 SHORTLINK_MAX 个字符：作品太大就不去请求，直接用长链接。
+  let tooBig = false;
+  const urlPromise = encodeCircuit(c).then(async code => {
+    if (code.length > SHORTLINK_MAX) {
+      tooBig = true;
+      showToast('作品太大，没法生成短链接');
+      return shareUrl(location.href, code);
+    }
+    return (await shortLink(location.origin, code)) ?? shareUrl(location.href, code);
+  });
   copyLink({ clipboard: navigator.clipboard, ClipboardItem: window.ClipboardItem }, urlPromise).then(async ok => {
-    if (ok) { showToast('链接已复制，发给朋友吧'); return; }
+    if (ok) { showToast(tooBig ? '作品太大，没法生成短链接，已复制长链接' : '链接已复制，发给朋友吧'); return; }
     // 剪贴板不可用：弹框让人手动复制。
     const input = dom.shareBox.querySelector('input');
     input.value = await urlPromise;
@@ -425,6 +572,11 @@ document.addEventListener('dblclick', e => e.preventDefault(), { passive: false 
 document.addEventListener('keydown', e => {
   if (isTextEntry(e.target)) return; // 文字输入框里的按键（含退格）不当作编辑快捷键
   if ((e.metaKey || e.ctrlKey) && e.key === 'z') { e.preventDefault(); dispatch({ type: 'undo' }); return; }
+  if (e.key === 'Escape') {
+    if (state.peek.length) dispatch({ type: 'peekClose' });
+    else if (state.boxing || state.packDraft) dispatch({ type: 'cancelBox' });
+    return;
+  }
   const sel = state.selection;
   if (sel && (e.key === 'Delete' || e.key === 'Backspace')) {
     dispatch({ type: sel.kind === 'part' ? 'deletePart' : 'deleteWire', id: sel.id });
@@ -479,6 +631,7 @@ function frame(t) {
 requestAnimationFrame(frame);
 
 render(dom, state);
+dispatch({ type: 'setLibrary', library: loadLibrary(storage) });
 
 // 打开分享链接：载入链接里的电路。页面已开着时把链接粘进地址栏只触发 hashchange，也要载入。
 async function loadFromHash() {
