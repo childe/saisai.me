@@ -30,14 +30,20 @@ const blankVisual = () => ({ glow: 0, burnt: false, alarm: false, spin: 0, volum
 // 比一般元件高的元件：选中框和元件栏小图的上下边。
 const SEL_Y = { relay: [-66, 72], dpdt: [-100, 104], display: [-100, 92] };
 
-export function miniArt(type, style) {
+// 元件小图的 viewBox（SVG 单位，原点是元件中心）：[x, y, w, h]。
+export function miniBox(type) {
   const def = PARTS[type];
-  const params = Object.fromEntries(Object.entries(def.params).map(([k, d]) => [k, d.default]));
   const ys = def.terms.map(t => def.termPos[t][1] * GRID);
   const top = Math.min(-50, ...ys.map(y => y - 12), def.lever ? LEVER_RECT.y0 * GRID - 4 : 0, SEL_Y[type]?.[0] ?? 0);
   const bottom = Math.max(50, ...ys.map(y => y + 12), SEL_Y[type]?.[1] ?? 0);
+  return [-92, top, 184, bottom - top];
+}
+
+export function miniArt(type, style) {
+  const def = PARTS[type];
+  const params = Object.fromEntries(Object.entries(def.params).map(([k, d]) => [k, d.default]));
   const art = drawPart({ id: 'mini', type, x: 0, y: 0, rot: 0, params }, style, blankVisual());
-  return `<svg viewBox="-92 ${top} 184 ${bottom - top}" aria-hidden="true">${art}</svg>`;
+  return `<svg viewBox="${miniBox(type).join(' ')}" aria-hidden="true">${art}</svg>`;
 }
 
 const paramBtn = (key, v, text, cls = '', extra = '') =>

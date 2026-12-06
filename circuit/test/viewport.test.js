@@ -10,11 +10,17 @@ test('board is larger than the home view', () => {
   assert.ok(BOARD.w * GRID > HOME.w && BOARD.h * GRID > HOME.h);
 });
 
-test('home view shows the old 28x18 board at scale 1', () => {
-  const v = fitView(HOME, size);
+test('home view shows a 44x28 board', () => {
+  const s = { w: 44 * GRID + 12, h: 28 * GRID + 12 };
+  const v = fitView(HOME, s);
   near(v.k, 1);
-  const [x, y, w, h] = viewBox(v, size);
-  near(x, -6); near(y, -6); near(w, 1132); near(h, 732);
+  const [x, y, w, h] = viewBox(v, s);
+  near(x, -6); near(y, -6); near(w, s.w); near(h, s.h);
+});
+
+test('on a desktop board a part is about as wide as the old 120px drag preview', () => {
+  const k = fitView(HOME, size).k;
+  assert.ok(Math.abs(184 * k - 120) < 10, `${184 * k}`);
 });
 
 test('zoomAt keeps the point under the pointer fixed', () => {
@@ -23,7 +29,7 @@ test('zoomAt keeps the point under the pointer fixed', () => {
   const before = viewBox(v, size);
   const z = zoomAt(v, 2, p, size);
   const after = viewBox(z, size);
-  near(z.k, 2);
+  near(z.k, 2 * v.k);
   near(before[0] + p[0] / v.k, after[0] + p[0] / z.k);
   near(before[1] + p[1] / v.k, after[1] + p[1] / z.k);
 });
@@ -32,7 +38,7 @@ test('zoom is clamped between the whole board and MAX_ZOOM of the home view', ()
   const v = fitView(HOME, size);
   const { min, max } = zoomLimits(size);
   near(zoomAt(v, 100, [0, 0], size).k, max);
-  near(max, MAX_ZOOM);
+  near(max, MAX_ZOOM * v.k);
   near(min, fitView({ x: 0, y: 0, w: BOARD.w * GRID, h: BOARD.h * GRID }, size).k);
   near(zoomAt(v, 0.01, [0, 0], size).k, min);
 });
