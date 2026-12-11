@@ -3,6 +3,7 @@ import { PARTS, defaultParams, isValidParam } from './parts.js';
 import { BOARD } from './geometry.js';
 import { partInfo, CHIP_ICONS, CHIP_COLORS, cleanName } from './chip-shape.js';
 import { FORBIDDEN_IN_CHIP, chipBudget, hasCycle, usedDefs } from './chips.js';
+import { isBuiltinId, builtinDefs } from './builtin-chips.js';
 
 const VERSION = 2;
 
@@ -27,9 +28,10 @@ export const packDef = d => {
 
 // 紧凑格式：{ v, n: nextId, p: [[id, type, x, y, rot, params]], w: [[id, aPart, aTerm, bPart, bTerm, via?, r?]], k?: [defRow] }。
 // defRow = [id, n, icon, color, pins: [[part, term, side]], nextId, p, w, name?]。按钮一律记成松开；芯片零件 params 只有 ref。
+// 自带模块（b 开头）的定义不写进 k，读的时候从自带表补齐。
 export function packCircuit(c) {
   const out = { v: VERSION, n: c.nextId, p: c.parts.map(partRow), w: c.wires.map(wireRow) };
-  const defs = Object.values(usedDefs(c));
+  const defs = Object.values(usedDefs(c)).filter(d => !isBuiltinId(d.id));
   if (defs.length) out.k = defs.map(packDef);
   return out;
 }
@@ -89,7 +91,9 @@ function unpackWire(row, n, parts, chips) {
 const SIDES = ['l', 'r', 't', 'b'];
 
 // 芯片定义表：任一定义不合法整张表作废（返回 null）。
-export function unpackDefs(k) {
+// 返回「玩家定义 + 用到的自带定义」合并表。extraRefs：定义表外面（顶层零件）引用的编号，其中 b 开头的也从自带表补。
+// 读的顺序：先逐条解析玩家定义（不查引用）→ 收集引用里的 b 编号从自带表取 → 用合并表统一校验。
+export function unpackDefs(k, extraRefs = []) {
   if (!Array.isArray(k)) return null;
   const chips = {};
   for (const row of k) {
@@ -125,8 +129,14 @@ export function unpackDefs(k) {
     chips[id] = { id, n, icon, color, pins: ps, circuit: { nextId, parts, wires } };
     if (name) chips[id].name = name;
   }
+  const players = Object.values(chips);
+  const refs = [...extraRefs];
+  for (const def of players) for (const q of def.circuit.parts) if (q.type === 'chip') refs.push(q.params.ref);
+  const builtins = builtinDefs(refs.filter(isBuiltinId));
+  if (!builtins) return null;
+  Object.assign(chips, builtins);
   if (hasCycle(chips)) return null;
-  for (const def of Object.values(chips)) {
+  for (const def of players) {
     const parts = new Map(def.circuit.parts.map(q => [q.id, q]));
     for (const q of def.circuit.parts) if (q.type === 'chip' && !Object.hasOwn(chips, q.params.ref)) return null;
     for (const wire of def.circuit.wires) if (!termOk(parts, chips, wire.a) || !termOk(parts, chips, wire.b)) return null;
@@ -144,7 +154,10 @@ export function unpackCircuit(obj) {
   if (!isObj(obj) || (obj.v !== 1 && obj.v !== 2) || !isInt(obj.n) || obj.n < 1 || !Array.isArray(obj.p) || !Array.isArray(obj.w)) return null;
   let chips = null;
   if (obj.v === 2) {
-    chips = obj.k === undefined ? {} : unpackDefs(obj.k);
+    // 顶层芯片零件引用的编号：自带的要从自带表补齐。行格式不对的交给后面的 unpackPart 拒绝。
+    const topRefs = [];
+    for (const row of obj.p) if (Array.isArray(row) && row[1] === 'chip' && isObj(row[5]) && typeof row[5].ref === 'string') topRefs.push(row[5].ref);
+    chips = unpackDefs(obj.k === undefined ? [] : obj.k, topRefs);
     if (!chips) return null;
   }
   const parts = new Map();

@@ -298,8 +298,8 @@ const DRAW = {
     const contactLeads = line(80, 0, 60, 0) + line(80, -40, 24, -40) + line(80, 40, 24, 40);
     // 常开、常闭标签放在端点外侧（引线伸出的方向），中心对准端点轴线；
     // 竖放时在端点正下方（相邻继电器之间错开一格），横放时在端点右侧。字始终正向（见 upright）。
-    const lx = part.rot % 2 ? 98 : 104;
-    const labels = `<text x="${lx}" y="-35" text-anchor="middle" class="label">常开</text><text x="${lx}" y="45" text-anchor="middle" class="label">常闭</text>`;
+    const [[lx, ny], [, cy]] = relayLabelSpots(part.rot);
+    const labels = `<text x="${lx}" y="${ny + 5}" text-anchor="middle" class="label">常开</text><text x="${lx}" y="${cy + 5}" text-anchor="middle" class="label">常闭</text>`;
     if (style === 'cartoon') {
       return `<rect x="-64" y="-54" width="128" height="108" rx="10" fill="#d9c7a7" stroke="${INK}" stroke-width="3" opacity="0.85"/>` +
         coilLeads + contactLeads +
@@ -409,6 +409,12 @@ export function drawPart(part, style, visual) {
   const ends = part.type === 'node' ? '' : terms(part);
   return `<g class="part-art ${style}">${upright(draw(part, style, visual) + tagLabel(part), part.rot)}${ends}</g>`;
 }
+
+// 继电器「常开」「常闭」两个字的中心（本地坐标，未转）。芯片内部图摆引脚牌时要避开它们。
+export const relayLabelSpots = rot => {
+  const lx = rot % 2 ? 98 : 104;
+  return [[lx, -40], [lx, 40]];
+};
 
 // 开关、继电器、小灯泡带 tag 时画出名字（预置电路里的 A、B、C、A1…），让孩子分得清谁是谁。
 // 字画在本地坐标里，由 upright 转回正向。开关、小灯泡放在本体下方（本地 (0,32)，不压导线）；

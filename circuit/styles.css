@@ -380,6 +380,8 @@ body {
 .chip-name { font-size: 18px; font-weight: bold; fill: #3a2e25; }
 .chip-name-input { font: inherit; font-size: 1.05rem; padding: 6px 10px; border: 2px solid var(--line); border-radius: 10px; width: 11em; text-align: center; }
 .pack-box .chip-name-input { font-size: 1.15rem; }
+/* 自带模块面板：标题下一行提示接几节电池。 */
+#panel .chip-note { margin: 2px 0 6px; color: #7a5a2e; font-weight: bold; }
 /* 面板标题里的名字：看起来是标题，点一下才像输入框。 */
 #panel .chip-title {
   font: inherit; font-size: 1.1rem; font-weight: bold; color: inherit;
@@ -453,8 +455,9 @@ body {
 .chip-view-body { flex: 1; min-height: 0; overflow: auto; }
 .chip-view-svg { width: 100%; height: auto; max-height: 60vh; display: block; }
 .chip-view-svg .peekable { cursor: pointer; }
-.chip-view-svg .pin-tag circle { fill: var(--accent); }
+.chip-view-svg .pin-tag circle, .chip-view-svg .pin-tag rect { fill: var(--accent); }
 .chip-view-svg .pin-tag .pin-no { fill: #fff; }
+.chip-view-svg .pin-tag line { stroke: var(--accent); stroke-width: 4; stroke-linecap: round; }
 .chip-view-note { margin: 0; font-size: 0.85rem; color: #7a6a58; text-align: center; }
 .box-rect { fill: rgba(255, 183, 3, 0.12); stroke: var(--accent); stroke-width: 4; stroke-dasharray: 14 10; pointer-events: none; }
 .stage.boxing #board { cursor: crosshair; }
