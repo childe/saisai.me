@@ -316,7 +316,59 @@ const COUNTER = builtinDef({
   ],
 });
 
-const ALL = [LATCH, TOGGLE, COUNT3, COUNTER];
+// —— 闪烁器：第 46 关 flasherPreset（第 45 关「自己闪的灯」的闪光电路），去掉电池。——
+// 正极 → com，nc → 电阻 → 电容∥线圈：线圈吸合后 nc 断开，电容放电撑一会儿再释放，周而复始。
+// 关卡用 0.5 F；2 节电池下 30 s 只翻 3 次，这里换成 0.1 F：灭约 0.85 s、亮约 2.2 s。
+// 引脚 → 原关卡里连到的全部内部接线点：
+//   +  ← B.p：K.com
+//   −  ← B.n：C.b（K.y 已经由内部导线 K.y → C.b 连在同一网络）
+//   出 = K.no（继电器吸合时接正极）
+const FLASHER = builtinDef({
+  id: 'bFlasher', name: '闪烁器', icon: 4, color: 1, note: NOTE_2,
+  parts: [
+    ['K', 'relay', 24, 12],
+    ['R', 'resistor', 34, 13, { ohms: 47 }],
+    ['C', 'capacitor', 18, 12, { farads: 0.1 }, { rot: 1 }],
+  ],
+  wires: [
+    ['K.nc', 'R.a'],
+    ['R.b', 'C.a', { via: [[38, 13], [38, 8], [18, 8]] }],
+    ['K.x', 'C.a', { via: [[20, 11], [20, 10]] }],
+    ['K.y', 'C.b', { via: [[20, 13], [20, 14]] }],
+  ],
+  pins: [
+    ['+', 'K.com', 'l'],
+    ['出', 'K.no', 'r'],
+    ['−', 'C.b', 'b'],
+  ],
+});
+
+// —— 延时器：第 44 关「延时关灯」（关卡没有预置电路，照 test/tasks-ch7.test.js 的 delayCircuit 搭）。——
+// 电容并在线圈上：「入」断开后电容放电，线圈还能吸住几秒。
+// 引脚 → 原关卡里连到的全部内部接线点：
+//   入 ← 开关那头：K.x、C.a（由内部导线连成一个网络）
+//   −  ← B.n：K.y、C.b（同上）
+//   +  ← B.p：K.com
+//   出 = K.no
+const DELAY = builtinDef({
+  id: 'bDelay', name: '延时器', icon: 8, color: 6, note: NOTE_2,
+  parts: [
+    ['K', 'relay', 24, 12, {}, { tag: '延时' }],
+    ['C', 'capacitor', 18, 12, { farads: 0.1 }, { rot: 1 }],
+  ],
+  wires: [
+    ['K.x', 'C.a', { via: [[20, 11], [20, 10]] }],
+    ['K.y', 'C.b', { via: [[20, 13], [20, 14]] }],
+  ],
+  pins: [
+    ['+', 'K.com', 'l'],
+    ['入', 'K.x', 'l'],
+    ['出', 'K.no', 'r'],
+    ['−', 'K.y', 'b'],
+  ],
+});
+
+const ALL = [LATCH, TOGGLE, COUNT3, COUNTER, FLASHER, DELAY];
 
 export const BUILTIN_ORDER = Object.freeze(ALL.map(d => d.id));
 export const BUILTIN_CHIPS = Object.freeze(Object.fromEntries(ALL.map(d => [d.id, d])));

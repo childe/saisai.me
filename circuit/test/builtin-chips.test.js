@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BUILTIN_CHIPS, builtinDefs, isBuiltinId } from '../lib/builtin-chips.js';
+import { BUILTIN_CHIPS, BUILTIN_ORDER, builtinDefs, isBuiltinId } from '../lib/builtin-chips.js';
+import { lampLit } from '../lib/task-kit.js';
+import { brokenSet } from '../lib/damage.js';
+import { makeCircuit } from './chip-helpers.js';
 import { unpackChip } from '../lib/pack.js';
 import { createEditor, reduce } from '../lib/editor.js';
-import { bench, tap, press, release, ticks, lit, shown, structureChecks } from './builtin-helpers.js';
+import { bench, tap, press, release, toggle, ticks, lit, shown, structureChecks } from './builtin-helpers.js';
 
 test('latch & toggle: structure, budget, layout', () => {
   for (const id of ['bLatch', 'bToggle']) structureChecks(BUILTIN_CHIPS[id]);
@@ -102,4 +105,71 @@ test('counter: holding adds only 1', () => {
   assert.equal(shown(s), 1);
   s = ticks(release(s, '按'), 10);
   assert.equal(shown(s), 1);
+});
+
+test('flasher & delay: structure, budget, layout; table complete', () => {
+  for (const id of ['bFlasher', 'bDelay']) structureChecks(BUILTIN_CHIPS[id]);
+  assert.deepEqual(BUILTIN_ORDER, ['bLatch', 'bToggle', 'bCount3', 'bCounter', 'bFlasher', 'bDelay']);
+  assert.deepEqual(Object.keys(BUILTIN_CHIPS).sort(), [...BUILTIN_ORDER].sort());
+  assert.deepEqual(BUILTIN_CHIPS.bFlasher.labels, ['+', '出', '−']);
+  assert.deepEqual(BUILTIN_CHIPS.bDelay.labels, ['+', '入', '出', '−']);
+});
+
+test('flasher: 出 flips on its own at least 4 times in 30 s', () => {
+  let s = bench('bFlasher', { lamps: ['出'] });
+  let flips = 0, prev = lit(s, '出');
+  for (let k = 0; k < 600; k++) {          // 30 s，dt 0.05
+    s = ticks(s, 1);
+    const now = lit(s, '出');
+    if (now !== prev) flips++;
+    prev = now;
+  }
+  assert.ok(flips >= 4, `flips ${flips}`);
+});
+
+test('delay: 出 follows 入, stays on > 1 s after 入 opens, off within 15 s', () => {
+  let s = bench('bDelay', { switches: ['入'], lamps: ['出'] });
+  assert.equal(lit(s, '出'), false);
+  s = ticks(toggle(s, '入'), 40);           // 合上，充 2 s
+  assert.equal(lit(s, '出'), true);
+  s = ticks(toggle(s, '入'), 20);           // 断开后 1 s
+  assert.equal(lit(s, '出'), true);
+  s = ticks(s, 280);                        // 再 14 s
+  assert.equal(lit(s, '出'), false);
+});
+
+test('two builtins share one battery', () => {
+  // 一节 2 节电池同时接 bLatch（p2）和 bToggle（p3）。按钮：p4 设、p5 复（锁存器），p6 按（翻转开关）；灯：p7 锁存器出，p8 翻转开关出。
+  const c = makeCircuit({
+    parts: [
+      ['p1', 'battery', 20, 50, 0, { cells: 2 }],
+      ['p2', 'chip', 28, 27, 0, { ref: 'bLatch' }],
+      ['p3', 'chip', 56, 27, 0, { ref: 'bToggle' }],
+      ['p4', 'button', 8, 10], ['p5', 'button', 8, 16], ['p6', 'button', 8, 22],
+      ['p7', 'lamp', 76, 10], ['p8', 'lamp', 76, 20],
+    ],
+    wires: [
+      ['p1.p', 'p2.1'], ['p1.n', 'p2.5'], ['p1.p', 'p3.1'], ['p1.n', 'p3.4'],
+      ['p4.a', 'p1.p'], ['p4.b', 'p2.2'], ['p5.a', 'p1.p'], ['p5.b', 'p2.3'], ['p6.a', 'p1.p'], ['p6.b', 'p3.2'],
+      ['p7.a', 'p2.4'], ['p7.b', 'p1.n'], ['p8.a', 'p3.3'], ['p8.b', 'p1.n'],
+    ],
+    chips: builtinDefs(['bLatch', 'bToggle']),
+  });
+  let s = ticks(reduce(createEditor(), { type: 'loadShared', circuit: c }), 10);
+  const hit = (st, id) => ticks(reduce(ticks(reduce(st, { type: 'press', id }), 20), { type: 'release', id }), 20);
+  const on = (st, id) => lampLit(st.free.result, brokenSet(st.free.damage), id);
+  const both = st => [on(st, 'p7'), on(st, 'p8')];
+  assert.deepEqual(both(s), [false, false]);
+  s = hit(s, 'p6');
+  assert.deepEqual(both(s), [false, true]);
+  s = hit(s, 'p4');
+  assert.deepEqual(both(s), [true, true]);
+  s = hit(s, 'p6');
+  assert.deepEqual(both(s), [true, false]);
+  s = hit(s, 'p5');
+  assert.deepEqual(both(s), [false, false]);
+  s = hit(s, 'p6');
+  assert.deepEqual(both(s), [false, true]);
+  s = hit(s, 'p4');
+  assert.deepEqual(both(s), [true, true]);
 });
