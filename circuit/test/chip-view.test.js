@@ -7,6 +7,9 @@ import { addDefs, emptyLibrary } from '../lib/library.js';
 import { paletteHtml, chipPanelHtml, packBoxHtml } from '../view.js';
 import { makeDef, makeCircuit, chipsOf, chipPart } from './chip-helpers.js';
 import { BUILTIN_CHIPS, BUILTIN_ORDER } from '../lib/builtin-chips.js';
+import { GRID, terminalPoint, rotatePoint } from '../lib/geometry.js';
+import { relayLabelSpots } from '../lib/drawings.js';
+import { partInfo } from '../lib/chip-shape.js';
 
 const inner = () => makeDef({
   id: 'kInner', n: 1, icon: 2, color: 3,
@@ -141,4 +144,35 @@ test('builtin panel: fixed title and note, no rename input, no collect', () => {
   assert.ok(html.includes('接 4 节电池。别和灯共用电池，灯会烧'));
   assert.ok(!html.includes('data-action="collect"'));
   for (const a of ['peek', 'unpack', 'rotate', 'deletePart']) assert.ok(html.includes(`data-action="${a}"`), a);
+});
+
+test('builtin pin tags sit clear of every terminal, relay label and each other, with a lead to their own pin', () => {
+  for (const ref of BUILTIN_ORDER) {
+    const def = BUILTIN_CHIPS[ref];
+    const svg = chipViewSvg(def, BUILTIN_CHIPS, 'cartoon');
+    const tags = [...svg.matchAll(/<g class="pin-tag">(.*?)<\/g>/g)].map(m => m[1]);
+    assert.equal(tags.length, def.pins.length, ref);
+    const num = (s, a) => Number(s.match(new RegExp(`${a}="([-\\d.]+)"`))[1]);
+    const rects = tags.map(t => {
+      const r = t.match(/<rect [^>]*>/)[0];
+      return { x0: num(r, 'x'), y0: num(r, 'y'), x1: num(r, 'x') + num(r, 'width'), y1: num(r, 'y') + num(r, 'height') };
+    });
+    const terms = def.circuit.parts.flatMap(p => partInfo(p, BUILTIN_CHIPS).terms.map(t => terminalPoint(p, t, BUILTIN_CHIPS).map(v => v * GRID)));
+    const words = def.circuit.parts.filter(p => p.type === 'relay').flatMap(p => relayLabelSpots(p.rot).map(s => {
+      const [lx, ly] = rotatePoint(s, p.rot);
+      return [p.x * GRID + lx, p.y * GRID + ly];
+    }));
+    rects.forEach((r, i) => {
+      const label = `${ref} ${def.labels[i]}`;
+      for (const [x, y] of words) assert.ok(x + 15 <= r.x0 || r.x1 <= x - 15 || y + 8 <= r.y0 || r.y1 <= y - 8, `${label} 的牌子压在常开/常闭字上`);
+      for (const [x, y] of terms) assert.ok(!(x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1), `${label} 的牌子压在接线点 ${x},${y} 上`);
+      rects.forEach((q, j) => {
+        if (j > i) assert.ok(r.x1 <= q.x0 || q.x1 <= r.x0 || r.y1 <= q.y0 || q.y1 <= r.y0, `${label} 和 ${def.labels[j]} 的牌子重叠`);
+      });
+      const pin = def.pins[i];
+      const [px, py] = terminalPoint(def.circuit.parts.find(p => p.id === pin.part), pin.term, BUILTIN_CHIPS).map(v => v * GRID);
+      const line = tags[i].match(/<line [^>]*>/)?.[0];
+      assert.ok(line && num(line, 'x1') === px && num(line, 'y1') === py, `${label} 没有指向自己接点的引线`);
+    });
+  }
 });

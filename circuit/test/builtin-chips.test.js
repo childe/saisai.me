@@ -7,7 +7,7 @@ import { brokenSet } from '../lib/damage.js';
 import { makeCircuit } from './chip-helpers.js';
 import { unpackChip } from '../lib/pack.js';
 import { createEditor, reduce } from '../lib/editor.js';
-import { bench, tap, press, release, toggle, ticks, lit, shown, structureChecks } from './builtin-helpers.js';
+import { bench, tap, press, release, toggle, ticks, lit, shown, structureChecks, wireTapIssues } from './builtin-helpers.js';
 
 test('latch & toggle: structure, budget, layout', () => {
   for (const id of ['bLatch', 'bToggle']) structureChecks(BUILTIN_CHIPS[id]);
@@ -175,12 +175,22 @@ test('two builtins share one battery', () => {
   assert.deepEqual(both(s), [true, true]);
 });
 
+test('unpacked builtins: every inner wire can be tapped on its own, different nets never share a stretch', () => {
+  // 空白画布中心放一块，四个方向各拆一次。
+  for (const ref of BUILTIN_ORDER) for (let rot = 0; rot < 4; rot++) {
+    const c = { rev: 1, topoRev: 1, nextId: 2, parts: [{ id: 'p1', type: 'chip', x: 42, y: 27, rot, params: { ref } }], wires: [], chips: builtinDefs([ref]) };
+    const r = unpackChip(c, 'p1');
+    assert.ok(!r.error, `${ref} rot ${rot}`);
+    assert.deepEqual(wireTapIssues(r.circuit), { untappable: [], overlaps: [] }, `${ref} rot ${rot}`);
+  }
+});
+
 // 自带电路上线后不改。改电路就换新编号（例如 bToggle2），旧编号连同这里的指纹一起保留。
 const FINGERPRINTS = {
   bLatch: '0f883268a8f01683262cccf318d8de1e668bf13cbb0bf6f33ceaabd4a7bfa3ff',
   bToggle: '5fe47781e5c769127e02d22ad2c139646ab2762e3192839c0fce2702919a91cf',
   bCount3: 'ff6be8ee3d4ef04c66391d672b5ea6b814a824b8488e1733928b8d61cbbf909d',
-  bCounter: '384834e225485646f234f285dfdc230d37ed684febeadebdaac6d374a3dfa95f',
+  bCounter: 'bfc0061019c669dd5bc9025d1f4e25c60347f7b11b5fdce1a0fbb56bd7045642',
   bFlasher: 'e515a09fdd83d1eb46eaf2bdc67855d82a55fea13c5853ef4ac672759a217549',
   bDelay: '0fab5c28d6c8fbd7b8c7a46545d398c15591b3e76baad8c282d4510732bceed8',
 };

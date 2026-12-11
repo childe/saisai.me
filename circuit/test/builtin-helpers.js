@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { defaultParams } from '../lib/parts.js';
 import { createEditor, reduce } from '../lib/editor.js';
 import { FORBIDDEN_IN_CHIP, chipBudget } from '../lib/chips.js';
-import { terminalPoint } from '../lib/geometry.js';
+import { terminalPoint, wirePoints, hitTest } from '../lib/geometry.js';
 import { partInfo } from '../lib/chip-shape.js';
 import { unpackChip } from '../lib/pack.js';
 import { builtinDefs } from '../lib/builtin-chips.js';
@@ -126,4 +126,44 @@ export function structureChecks(def) {
     const r = unpackChip(c, 'p1');
     assert.ok(!r.error, `${def.id} rot ${rot}: ${r.error?.reason}`);
   }
+}
+
+// 拆开后的导线好不好认：返回点不中的导线（沿线取点，hitTest 从不返回它）和不同网络却叠在一段上的导线对。
+export function wireTapIssues(circuit, k = 1) {
+  const key = e => `${e.part}.${e.term}`;
+  const up = new Map();
+  const root = x => (up.has(x) && up.get(x) !== x ? root(up.get(x)) : x);
+  for (const w of circuit.wires) up.set(root(key(w.a)), root(key(w.b)));
+  const routes = circuit.wires.map(w => ({ id: w.id, net: root(key(w.a)), pts: wirePoints(circuit, w) }));
+  const untappable = [];
+  for (const r of routes) {
+    let ok = false;
+    for (let i = 1; i < r.pts.length && !ok; i++) {
+      const [a, b] = [r.pts[i - 1], r.pts[i]];
+      for (let t = 0; t <= 20 && !ok; t++) {
+        const h = hitTest(circuit, [a[0] + (b[0] - a[0]) * t / 20, a[1] + (b[1] - a[1]) * t / 20], k);
+        ok = h?.kind === 'wire' && h.id === r.id;
+      }
+    }
+    if (!ok) untappable.push(r.id);
+  }
+  // 两段同向、共线且重叠长度 > 0
+  const span = (p, q, ax) => [Math.min(p[ax], q[ax]), Math.max(p[ax], q[ax])];
+  const shares = ([p, q], [u, v]) => {
+    for (const ax of [0, 1]) {
+      const o = 1 - ax;
+      if (p[o] === q[o] && u[o] === v[o] && p[o] === u[o] && p[ax] !== q[ax] && u[ax] !== v[ax]) {
+        const [s1, e1] = span(p, q, ax), [s2, e2] = span(u, v, ax);
+        if (Math.min(e1, e2) - Math.max(s1, s2) > 0) return true;
+      }
+    }
+    return false;
+  };
+  const segs = pts => pts.slice(1).map((q, i) => [pts[i], q]);
+  const overlaps = [];
+  for (let i = 0; i < routes.length; i++) for (let j = i + 1; j < routes.length; j++) {
+    const [r, s] = [routes[i], routes[j]];
+    if (r.net !== s.net && segs(r.pts).some(a => segs(s.pts).some(b => shares(a, b)))) overlaps.push(`${r.id}/${s.id}`);
+  }
+  return { untappable, overlaps };
 }

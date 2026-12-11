@@ -1,7 +1,7 @@
 // 芯片的画法：本体、图标、「芯片 N」、引脚和编号；只读查看芯片里面的电路。实物、符号两种画法相同。
-import { chipShape, CHIP_ICONS, CHIP_COLORS, chipName, escapeText } from './chip-shape.js';
-import { GRID, wirePoints, terminalPoint } from './geometry.js';
-import { drawPart } from './drawings.js';
+import { chipShape, partInfo, CHIP_ICONS, CHIP_COLORS, chipName, escapeText } from './chip-shape.js';
+import { GRID, wirePoints, terminalPoint, rotatePoint } from './geometry.js';
+import { drawPart, relayLabelSpots } from './drawings.js';
 
 const INK = '#3a2e25';
 const r1 = v => Math.round(v * 10) / 10;
@@ -88,15 +88,50 @@ export function chipViewSvg(def, chips, style) {
     }
     return `<g class="part ${p.type}" ${tf}>${drawPart(p, style, blankVisual())}</g>`;
   });
+  // 引脚牌：圆角牌子（一个字时是圆，两个字如「出1」时横向加宽），用短引线连到接点。
+  // 牌子先往接点背离零件中心的方向放；那边有内部导线伸出、会压到别的接点或别的牌子时，依次换上、下、左、右。
+  const allTerms = c.parts.flatMap(p => partInfo(p, chips).terms.map(t => terminalPoint(p, t, chips)));
+  const leaving = ([x, y]) => {
+    const dirs = [];
+    for (const w of c.wires) {
+      const pts = wirePoints(c, w);
+      if (!pts || pts.length < 2) continue;
+      for (const [a, b] of [[pts[0], pts[1]], [pts.at(-1), pts.at(-2)]]) {
+        if (a[0] === x && a[1] === y) dirs.push(`${Math.sign(b[0] - a[0])},${Math.sign(b[1] - a[1])}`);
+      }
+    }
+    return dirs;
+  };
+  // 继电器的「常开」「常闭」字也算占位，牌子别压上去。
+  const placed = c.parts.filter(p => p.type === 'relay').flatMap(p => relayLabelSpots(p.rot).map(spot => {
+    const [lx, ly] = rotatePoint(spot, p.rot);
+    const cx = p.x * GRID + lx, cy = p.y * GRID + ly;
+    return { x0: cx - 18, x1: cx + 18, y0: cy - 10, y1: cy + 10 };
+  }));
+  const clear = r => placed.every(q => r.x1 <= q.x0 || q.x1 <= r.x0 || r.y1 <= q.y0 || q.y1 <= r.y0) &&
+    allTerms.every(([tx, ty]) => !(tx * GRID >= r.x0 - 8 && tx * GRID <= r.x1 + 8 && ty * GRID >= r.y0 - 8 && ty * GRID <= r.y1 + 8));
   const labels = def.pins.map((pin, k) => {
     const q = c.parts.find(p => p.id === pin.part);
     if (!q) return '';
     const [x, y] = terminalPoint(q, pin.term, chips);
-    // 圆角牌子：一个字时是圆，两个字（如「出1」）时横向加宽。
     const text = pinText(def, k);
-    const w = Math.max(28, 15 * [...text].length + 12);
-    return `<g class="pin-tag"><rect x="${r1(x * GRID - w / 2)}" y="${y * GRID - 40}" width="${w}" height="28" rx="14"/>` +
-      `<text x="${x * GRID}" y="${y * GRID - 20}" text-anchor="middle" class="pin-no">${escapeText(text)}</text></g>`;
+    const w = Math.max(28, 15 * [...text].length + 12), h = 28;
+    const dx = x - q.x, dy = y - q.y;
+    const out = Math.abs(dx) >= Math.abs(dy) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dy)];
+    const busy = leaving([x, y]);
+    const order = [out, [0, -1], [0, 1], [-1, 0], [1, 0]];
+    const rectAt = ([ux, uy]) => {
+      const cx = x * GRID + ux * (w / 2 + 18), cy = y * GRID + uy * (h / 2 + 18);
+      return { cx, cy, x0: cx - w / 2, x1: cx + w / 2, y0: cy - h / 2, y1: cy + h / 2 };
+    };
+    const dir = order.find(d => !busy.includes(`${d[0]},${d[1]}`) && clear(rectAt(d))) ?? out;
+    const r = rectAt(dir);
+    placed.push(r);
+    // 引线：从接点到牌子边上。
+    const ex = x * GRID + dir[0] * 18, ey = y * GRID + dir[1] * 18;
+    return `<g class="pin-tag"><line x1="${x * GRID}" y1="${y * GRID}" x2="${r1(ex)}" y2="${r1(ey)}"/>` +
+      `<rect x="${r1(r.x0)}" y="${r1(r.y0)}" width="${w}" height="${h}" rx="14"/>` +
+      `<text x="${r1(r.cx)}" y="${r1(r.cy + 6)}" text-anchor="middle" class="pin-no">${escapeText(text)}</text></g>`;
   });
   const pad = 1.5;
   const minX = (Math.min(...xs) - pad) * GRID, minY = (Math.min(...ys) - pad - 1) * GRID;

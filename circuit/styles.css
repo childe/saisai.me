@@ -457,6 +457,7 @@ body {
 .chip-view-svg .peekable { cursor: pointer; }
 .chip-view-svg .pin-tag circle, .chip-view-svg .pin-tag rect { fill: var(--accent); }
 .chip-view-svg .pin-tag .pin-no { fill: #fff; }
+.chip-view-svg .pin-tag line { stroke: var(--accent); stroke-width: 4; stroke-linecap: round; }
 .chip-view-note { margin: 0; font-size: 0.85rem; color: #7a6a58; text-align: center; }
 .box-rect { fill: rgba(255, 183, 3, 0.12); stroke: var(--accent); stroke-width: 4; stroke-dasharray: 14 10; pointer-events: none; }
 .stage.boxing #board { cursor: crosshair; }
