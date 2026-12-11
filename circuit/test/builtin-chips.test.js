@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { BUILTIN_CHIPS, BUILTIN_ORDER, builtinDefs, isBuiltinId } from '../lib/builtin-chips.js';
 import { lampLit } from '../lib/task-kit.js';
 import { brokenSet } from '../lib/damage.js';
@@ -172,4 +173,29 @@ test('two builtins share one battery', () => {
   assert.deepEqual(both(s), [false, true]);
   s = hit(s, 'p4');
   assert.deepEqual(both(s), [true, true]);
+});
+
+// 自带电路上线后不改。改电路就换新编号（例如 bToggle2），旧编号连同这里的指纹一起保留。
+const FINGERPRINTS = {
+  bLatch: '0f883268a8f01683262cccf318d8de1e668bf13cbb0bf6f33ceaabd4a7bfa3ff',
+  bToggle: '5fe47781e5c769127e02d22ad2c139646ab2762e3192839c0fce2702919a91cf',
+  bCount3: 'ff6be8ee3d4ef04c66391d672b5ea6b814a824b8488e1733928b8d61cbbf909d',
+  bCounter: '384834e225485646f234f285dfdc230d37ed684febeadebdaac6d374a3dfa95f',
+  bFlasher: 'e515a09fdd83d1eb46eaf2bdc67855d82a55fea13c5853ef4ac672759a217549',
+  bDelay: '0fab5c28d6c8fbd7b8c7a46545d398c15591b3e76baad8c282d4510732bceed8',
+};
+const fp = d => createHash('sha256').update(JSON.stringify({ pins: d.pins, circuit: d.circuit })).digest('hex');
+
+test('builtin circuits never change under the same id', () => {
+  // 以冻结的指纹表为准逐个检查：零件栏以后去掉旧编号也照样查，旧链接靠它们读回。
+  const changed = [];
+  for (const [id, want] of Object.entries(FINGERPRINTS)) {
+    assert.ok(Object.hasOwn(BUILTIN_CHIPS, id), `${id} 不能从自带表删掉：旧链接还在用`);
+    if (fp(BUILTIN_CHIPS[id]) !== want) changed.push(id);
+  }
+  assert.deepEqual(changed, [], '这些自带电路变了：请换新编号，旧编号保留');
+});
+
+test('every builtin has a frozen fingerprint', () => {
+  for (const id of Object.keys(BUILTIN_CHIPS)) assert.ok(Object.hasOwn(FINGERPRINTS, id), `${id} 缺指纹`);
 });
