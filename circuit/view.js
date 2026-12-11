@@ -10,6 +10,7 @@ import { taskbarHtml, taskbarCacheKey } from './lib/taskbar.js';
 import { drawChip, chipMiniArt, chipViewSvg } from './lib/chip-art.js';
 import { chipShape, CHIP_ICONS, CHIP_COLORS, CHIP_NAME_MAX, chipName, escapeText } from './lib/chip-shape.js';
 import { visibleChips } from './lib/library.js';
+import { BUILTIN_CHIPS, BUILTIN_ORDER, isBuiltinId } from './lib/builtin-chips.js';
 
 export { taskListHtml, taskbarHtml, parseAnswer } from './lib/taskbar.js';
 
@@ -167,7 +168,7 @@ function renderToolbar(dom, state, space) {
   if (dom.muteBtn) dom.muteBtn.textContent = state.muted ? '🔇' : '🔊';
 }
 
-// 元件栏列表的 HTML。自由搭建时在零件后面加「我的芯片」分组。
+// 元件栏列表的 HTML。自由搭建时在零件后面加「自带模块」「我的模块」两组。
 export function paletteHtml(state, space) {
   const task = state.mode === 'task' ? TASKS[state.task.index] : null;
   const remain = task ? remainingPalette(task, space.circuit) : null;
@@ -180,6 +181,11 @@ export function paletteHtml(state, space) {
       `${n !== null ? `<span class="count">×${n}</span>` : ''}${miniArt(t, state.style)}<div class="name">${PARTS[t].label}</div></div>`;
   }).join('');
   if (state.mode !== 'free') return html;
+  html += '<div class="pal-group">自带模块</div>';
+  html += BUILTIN_ORDER.map(id => {
+    const d = BUILTIN_CHIPS[id];
+    return `<div class="pal-item chip" data-chip="${d.id}">${chipMiniArt(d)}<div class="name">${CHIP_ICONS[d.icon] ?? ''} ${escapeText(chipName(d))}</div></div>`;
+  }).join('');
   html += '<div class="pal-group">我的模块</div>';
   const chips = visibleChips(state.library);
   if (!chips.length) return html + '<div class="pal-note">点顶栏的做模块，把一块电路打包</div>';
@@ -200,6 +206,13 @@ function renderPalette(dom, state, space) {
 
 // 选中芯片时的面板。
 export function chipPanelHtml(state, p, def) {
+  // 自带模块：名字固定、不能改，不收进我的模块；标题下写接几节电池。
+  if (def && isBuiltinId(p.params.ref)) {
+    return `<h2>${CHIP_ICONS[def.icon] ?? ''} ${escapeText(chipName(def))}</h2>` +
+      (def.note ? `<p class="chip-note">${escapeText(def.note)}</p>` : '') +
+      '<div class="row"><button class="btn" data-action="peek">看里面</button><button class="btn" data-action="unpack">拆开</button></div>' +
+      '<div class="row"><button class="btn" data-action="rotate">旋转 90°</button><button class="btn danger" data-action="deletePart">删除</button></div>';
+  }
   const inLib = visibleChips(state.library).some(d => d.id === p.params.ref);
   // 标题就是名字输入框：点一下直接改，回车或点别处就改好。
   let html = def

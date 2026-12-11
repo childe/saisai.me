@@ -6,6 +6,7 @@ import { createEditor, reduce } from '../lib/editor.js';
 import { addDefs, emptyLibrary } from '../lib/library.js';
 import { paletteHtml, chipPanelHtml, packBoxHtml } from '../view.js';
 import { makeDef, makeCircuit, chipsOf, chipPart } from './chip-helpers.js';
+import { BUILTIN_CHIPS, BUILTIN_ORDER } from '../lib/builtin-chips.js';
 
 const inner = () => makeDef({
   id: 'kInner', n: 1, icon: 2, color: 3,
@@ -71,7 +72,7 @@ test('palette lists library chips only in free mode', () => {
   assert.ok(html0.includes('点顶栏的做模块，把一块电路打包'));
   s = reduce(s, { type: 'setLibrary', library: addDefs(emptyLibrary(), chipsOf(inner(), outer()), 'kOuter') });
   const html = paletteHtml(s, s.free);
-  assert.equal(count(html, /data-chip="/g), 1);
+  assert.equal(count(html, /data-chip="/g), BUILTIN_ORDER.length + 1);
   assert.ok(html.includes('data-chip="kOuter"'));
   assert.ok(html.includes('data-chip-del="kOuter"'));
   assert.ok(html.includes('模块 3'));
@@ -109,4 +110,35 @@ test('chip panel title shows the current name and escapes it', () => {
   const p = s.free.circuit.parts.find(x => x.id === 'p9');
   const html = chipPanelHtml(s, p, { ...outer(), name: '红<灯>' });
   assert.ok(html.includes('value="红&lt;灯&gt;"'));
+});
+
+test('builtin pins are drawn with their labels, player chips keep numbers', () => {
+  const def = BUILTIN_CHIPS.bLatch;
+  const svg = drawChip({ id: 'x', type: 'chip', x: 0, y: 0, rot: 0, params: { ref: def.id } }, def, 'cartoon');
+  for (const l of ['设', '复', '出', '−']) assert.ok(svg.includes(`>${l}</text>`), l);
+  const view = chipViewSvg(def, BUILTIN_CHIPS, 'cartoon');
+  for (const l of ['设', '复', '出']) assert.ok(view.includes(`>${l}</text>`), l);
+  assert.ok(drawChip({ id: 'y', type: 'chip', x: 0, y: 0, rot: 0, params: { ref: 'kOuter' } }, outer(), 'cartoon').includes('>1</text>'));
+});
+
+test('palette shows builtins above my chips in free mode only, without delete buttons', () => {
+  const s = createEditor();
+  const html = paletteHtml(s, s.free);
+  assert.ok(html.indexOf('自带模块') < html.indexOf('我的模块'));
+  for (const id of BUILTIN_ORDER) assert.ok(html.includes(`data-chip="${id}"`), id);
+  assert.ok(!html.includes('data-chip-del="b'));
+  assert.ok(html.includes('计数器（0–9）'));
+  const t = reduce(s, { type: 'setMode', mode: 'task' });
+  assert.ok(!paletteHtml(t, t.task).includes('自带模块'));
+});
+
+test('builtin panel: fixed title and note, no rename input, no collect', () => {
+  let s = reduce(createEditor(), { type: 'placeChip', ref: 'bCounter', x: 42, y: 27 });
+  const p = s.free.circuit.parts.at(-1);
+  const html = chipPanelHtml(s, p, BUILTIN_CHIPS.bCounter);
+  assert.ok(!html.includes('class="chip-title"'));
+  assert.ok(html.includes('计数器（0–9）'));
+  assert.ok(html.includes('接 4 节电池。别和灯共用电池，灯会烧'));
+  assert.ok(!html.includes('data-action="collect"'));
+  for (const a of ['peek', 'unpack', 'rotate', 'deletePart']) assert.ok(html.includes(`data-action="${a}"`), a);
 });

@@ -15,6 +15,9 @@ const nameSize = def => {
   return n > 4 ? ` style="font-size:${Math.max(9, Math.floor(72 / n))}px"` : '';
 };
 
+// 引脚旁写的字：自带模块用定义里的标签，玩家模块用编号。
+const pinText = (def, i) => def?.labels?.[i] ?? String(i + 1);
+
 export function drawChip(part, def, style) {
   void style;
   const rot = part.rot ?? 0;
@@ -37,12 +40,12 @@ export function drawChip(part, def, style) {
   const icon = CHIP_ICONS[def.icon] ?? CHIP_ICONS[0];
   out += `<g${upright(0, 0, rot)}><text x="0" y="-4" text-anchor="middle" class="chip-icon">${icon}</text>` +
     `<text x="0" y="22" text-anchor="middle" class="chip-name"${nameSize(def)}>${escapeText(chipName(def))}</text></g>`;
-  for (const t of terms) {
+  for (const [i, t] of terms.entries()) {
     const [px, py] = termPos[t];
     // 编号放在引脚内侧一点、本体上。
     const nx = px * GRID - Math.sign(px) * (Math.abs(px) === chipShape(def).half ? 26 : 0);
     const ny = py * GRID - Math.sign(py) * (Math.abs(py) === chipShape(def).half ? 22 : 0);
-    out += `<text x="${r1(nx)}" y="${r1(ny + 5)}" text-anchor="middle" class="pin-no"${upright(nx, ny, rot)}>${t}</text>`;
+    out += `<text x="${r1(nx)}" y="${r1(ny + 5)}" text-anchor="middle" class="pin-no"${upright(nx, ny, rot)}>${escapeText(pinText(def, i))}</text>`;
   }
   for (const t of terms) {
     const [px, py] = termPos[t];
@@ -89,8 +92,11 @@ export function chipViewSvg(def, chips, style) {
     const q = c.parts.find(p => p.id === pin.part);
     if (!q) return '';
     const [x, y] = terminalPoint(q, pin.term, chips);
-    return `<g class="pin-tag"><circle cx="${x * GRID}" cy="${y * GRID - 26}" r="14"/>` +
-      `<text x="${x * GRID}" y="${y * GRID - 20}" text-anchor="middle" class="pin-no">${k + 1}</text></g>`;
+    // 圆角牌子：一个字时是圆，两个字（如「出1」）时横向加宽。
+    const text = pinText(def, k);
+    const w = Math.max(28, 15 * [...text].length + 12);
+    return `<g class="pin-tag"><rect x="${r1(x * GRID - w / 2)}" y="${y * GRID - 40}" width="${w}" height="28" rx="14"/>` +
+      `<text x="${x * GRID}" y="${y * GRID - 20}" text-anchor="middle" class="pin-no">${escapeText(text)}</text></g>`;
   });
   const pad = 1.5;
   const minX = (Math.min(...xs) - pad) * GRID, minY = (Math.min(...ys) - pad - 1) * GRID;

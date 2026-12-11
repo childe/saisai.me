@@ -7,7 +7,7 @@ import { render, miniArt, miniBox, buzzerVolumes } from './view.js';
 import { createBuzzer } from './sound.js';
 import { taskListHtml, parseAnswer } from './lib/taskbar.js';
 import { encodeCircuit, decodeCircuit, shareUrl, codeFromHash, copyLink, canShare, shortLink, SHORTLINK_MAX } from './lib/share.js';
-import { loadLibrary, saveLibrary, libraryDefs } from './lib/library.js';
+import { loadLibrary, saveLibrary, chipDefById } from './lib/library.js';
 import { chipMiniArt } from './lib/chip-art.js';
 import { pinCandidates } from './lib/pack.js';
 import { isTextEntry } from './lib/keys.js';
@@ -411,7 +411,7 @@ window.addEventListener('pointermove', e => {
     const dx = e.clientX - palDrag.sx, dy = e.clientY - palDrag.sy;
     if (Math.hypot(dx, dy) < DRAG_PX) return;
     palDrag.active = true;
-    ghost.innerHTML = palDrag.chip ? chipMiniArt(libraryDefs(state.library)[palDrag.chip]) : miniArt(palDrag.type, state.style);
+    ghost.innerHTML = palDrag.chip ? chipMiniArt(chipDefById(state.library, palDrag.chip)) : miniArt(palDrag.type, state.style);
     ghost.hidden = false;
   }
   e.preventDefault();
