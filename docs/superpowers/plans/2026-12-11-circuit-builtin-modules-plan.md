@@ -49,8 +49,11 @@
   - `BUILTIN_CHIPS: Readonly<Record<string, def>>` —— `id → def`。
   - `builtinDefs(refs: Iterable<string>) => Record<string, def> | null` —— 取这些编号以及它们递归引用的自带定义；有任何一个编号不在自带表里返回 `null`。
 - Produces（`test/builtin-helpers.js`，Task 2、3 复用）：
-  - `bench(ref, { cells = 2, buttons = [], switches = [], lamps = [], display = false }) => state` —— 用 `createEditor()` + `{ type: 'loadShared', circuit }` 造自由搭建状态，再 `tick` 10 次（dt 0.05）。电路：实例 `M`（`type: 'chip'`，`ref`，放在 (42, 27)）；电池 `B`（`cells`）的 `p` 接 `+` 引脚、`n` 接 `−` 引脚；`buttons`/`switches` 里每个标签一个按钮/开关，`a` 接 `B.p`，`b` 接该标签的引脚；`lamps` 里每个标签一盏灯，`a` 接该引脚、`b` 接 `B.n`；`display` 为真时加显示器，`i1/i2/i4/i8` 接引脚 `1/2/4/8`，`g` 接 `B.n`。标签 → 引脚 term 用 `String(def.labels.indexOf(label) + 1)`。外部零件 id 用 `L:<标签>`、`K:<标签>`、`S:<标签>`、`B`、`D`，彼此摆开，接线点不重合。`circuit.chips = builtinDefs([ref])`。
-  - `ticks(s, n, dt = 0.05)`、`press(s, label)`、`release(s, label)`、`tap(s, label, hold = 4)`（按下 tick hold 次、松开 tick 4 次）、`toggle(s, label)`（发 `toggle` 后 tick 6 次）、`lit(s, label) => boolean`（`lampLit(s.free.result, new Set(), 'L:'+label)`）、`shown(s) => number|null`（`displayValue(s.free.result, new Set(), 'D')`）。
+  - `benchCircuit(ref, { cells = 2, buttons = [], switches = [], lamps = [], display = false, chips, plus = '+', minus = '−' }) => circuit` —— 造台架电路。实例（`type: 'chip'`，`ref`，放在 (42, 27)）；电池（`cells`）的 `p` 接标签为 `plus` 的引脚、`n` 接标签为 `minus` 的引脚；`buttons`/`switches` 里每个标签一个按钮/开关，`a` 接电池 `p`，`b` 接该标签的引脚；`lamps` 里每个标签一盏灯，`a` 接该引脚、`b` 接电池 `n`；`display` 为真时加显示器，`i1/i2/i4/i8` 接引脚 `1/2/4/8`，`g` 接电池 `n`。`chips` 缺省为 `builtinDefs([ref])`；传入时（嵌套用例，`ref` 是玩家模块）原样用。
+    - 标签：`labelsOf(def) = def.labels ?? def.pins.map((_, i) => String(i + 1))`（玩家模块没有 `labels`，就用引脚序号当标签，调用方用 `plus`、`minus` 指明哪两个序号接电池）。标签 → 引脚 term 用 `String(labels.indexOf(label) + 1)`。
+    - id 一律满足分享校验（`p<数字>`、`w<数字>`，都小于 `nextId`），这样同一个台架电路能直接走分享往返：电池 `p1`、实例 `p2`、显示器 `p3`；标签下标为 `i` 的灯 `p${20 + i}`、按钮 `p${40 + i}`、开关 `p${60 + i}`；导线从 `w100` 起顺序编号；`nextId = 200`。零件彼此摆开，接线点不重合。
+  - `loadBench(circuit) => state` —— `createEditor()` + `{ type: 'loadShared', circuit }`，再 `tick` 10 次（dt 0.05）。
+  - `bench(ref, opts) => state` —— `loadBench(benchCircuit(ref, opts))`。
   - `structureChecks(def)` —— 断言：内部没有 `FORBIDDEN_IN_CHIP` 和 `battery`；`chipBudget({ chips: builtinDefs([def.id]), parts: [实例], wires: [] }).ok`；零件 id 匹配 `^p\d+$`、导线 id 匹配 `^w\d+$`、都小于 `nextId`；零件中心和拐点的 x、y 跨度都 ≤ 50，且 `|min + max| ≤ 1`（原点在中心）；内部任何两个接线点不同格点（`terminalPoint(part, term, chips)`）；`labels.length === pins.length`；对 rot 0–3 各造一个空画布电路、实例放在 (42, 27)，`unpackChip(c, 实例id)` 没有 `error`。
 
 - [ ] **Step 1: 写失败的测试 `test/builtin-chips.test.js`**
@@ -332,14 +335,14 @@ git commit -m "feat(circuit): 自带闪烁器和延时器"
 - Create: `circuit/test/share-builtin.test.js`
 
 **Interfaces:**
-- Consumes: `isBuiltinId`、`builtinDefs`、`BUILTIN_CHIPS`（Task 1–3）。
+- Consumes: `isBuiltinId`、`builtinDefs`、`BUILTIN_CHIPS`（Task 1–3）；`test/builtin-helpers.js` 的 `benchCircuit`、`loadBench`、`tap`、`lit`（Task 1）。
 - Produces:
   - `unpackDefs(k: unknown[], extraRefs: Iterable<string> = []) => Record<string, def> | null` —— 返回「玩家定义 + 用到的自带定义」合并表。
   - `packCircuit(c)` 写出的 `k` 不含 `b…` 定义；没有玩家定义时不写 `k` 字段。
 
 - [ ] **Step 1: 写失败的测试**
 
-用 `makeDef`、`makeCircuit`、`chipPart`（`test/chip-helpers.js`）和 `builtinDefs` 造电路；`roundTrip = c => unpackCircuit(JSON.parse(JSON.stringify(packCircuit(c))))`。
+用 `makeDef`、`makeCircuit`、`chipPart`（`test/chip-helpers.js`）和 `builtinDefs` 造电路；`roundTrip = c => unpackCircuit(JSON.parse(JSON.stringify(packCircuit(c))))`。行为往返用真实分享编码：`viaLink = async c => decodeCircuit(await encodeCircuit(c))`（`test/chip-name.test.js` 已在 node 里这样用）。
 
 ```js
 test('top level only builtins: no k, reads back the same', () => {
@@ -361,9 +364,23 @@ test('builtin both at top level and inside a player chip', () => {
   // 顶层摆 bLatch 和 kW（kW 内部有 bToggle）；k 只有 kW；读回成功，chips 含三者
 });
 
-test('builtin behaves the same after a round trip', () => {
-  // bench 风格电路（bToggle + 电池 + 按钮 + 灯，id 用 p<n>/w<n> 以通过分享校验），
-  // 原电路和 roundTrip 后的电路各自用 settleCircuit 解：灯的 p 相同（误差 ≤ 1e-9）
+test('top level builtin still toggles after a share link round trip', async () => {
+  const back = await viaLink(benchCircuit('bToggle', { buttons: ['按'], lamps: ['出'] }));
+  assert.ok(back);
+  let s = loadBench(back);
+  assert.equal(lit(s, '出'), false);
+  s = tap(s, '按');
+  assert.equal(lit(s, '出'), true);
+  s = tap(s, '按');
+  assert.equal(lit(s, '出'), false);
+});
+
+test('builtin nested in a player chip still toggles after a share link round trip', async () => {
+  // kW：内部只有一个 bToggle 实例（id p1），四个引脚依次引出 bToggle 的 + 按 出 −
+  // （pins: [['p1','1','l'], ['p1','2','l'], ['p1','3','r'], ['p1','4','b']]），没有 labels。
+  // 台架：benchCircuit('kW', { chips: { kW, ...builtinDefs(['bToggle']) }, plus: '1', minus: '4', buttons: ['2'], lamps: ['3'] })。
+  // 先断言 packCircuit 的 k 只有 kW；再 viaLink 读回，loadBench 后：
+  // lit(s, '3') 初始 false → tap(s, '2') 后 true → 再 tap 后 false。
 });
 
 test('unknown b id is rejected', () => {
@@ -551,7 +568,7 @@ Expected: PASS
 
 - [ ] **Step 5: 浏览器里实际看一遍**
 
-在 worktree 根目录起静态服务（`python3 -m http.server 8000`），打开 `http://localhost:8000/circuit/`：零件栏有「自带模块」6 个；拖出翻转开关，接 2 节电池、按钮、灯，按两下灯一亮一灭；选中后面板标题固定、有「接 2 节电池」、无改名框、无「收进我的模块」；「看里面」引脚标字；转 4 个方向都能「拆开」；分享链接复制后在新标签页打开，行为一致。
+在 worktree 根目录起静态服务（`python3 -m http.server 8000`），打开 `http://localhost:8000/circuit/`：零件栏有「自带模块」6 个；拖出翻转开关，接 2 节电池、按钮、灯，按两下灯一亮一灭；选中后面板标题固定、有「接 2 节电池」、无改名框、无「收进我的模块」；「看里面」引脚标字；转 4 个方向都能「拆开」；分享链接复制后在新标签页打开，行为一致；再把翻转开关和它的引脚框住打包成玩家模块，外接电池、按钮、灯，分享后在新标签页打开，按两下灯一亮一灭。
 
 - [ ] **Step 6: Commit**
 
@@ -568,7 +585,7 @@ git commit -m "feat(circuit): 零件栏加自带模块，引脚写字"
 - Modify: `circuit/test/builtin-chips.test.js`
 
 **Interfaces:**
-- Consumes: `BUILTIN_CHIPS`、`BUILTIN_ORDER`。
+- Consumes: `BUILTIN_CHIPS`。
 
 - [ ] **Step 1: 写指纹测试**
 
@@ -582,14 +599,29 @@ const FINGERPRINTS = {
 const fp = d => createHash('sha256').update(JSON.stringify({ pins: d.pins, circuit: d.circuit })).digest('hex');
 
 test('builtin circuits never change under the same id', () => {
-  for (const id of BUILTIN_ORDER) assert.equal(fp(BUILTIN_CHIPS[id]), FINGERPRINTS[id], `${id} 的电路变了：请换新编号`);
+  // 以冻结的指纹表为准逐个检查：零件栏以后去掉旧编号也照样查，旧链接靠它们读回。
+  const changed = [];
+  for (const [id, want] of Object.entries(FINGERPRINTS)) {
+    assert.ok(Object.hasOwn(BUILTIN_CHIPS, id), `${id} 不能从自带表删掉：旧链接还在用`);
+    if (fp(BUILTIN_CHIPS[id]) !== want) changed.push(id);
+  }
+  assert.deepEqual(changed, [], '这些自带电路变了：请换新编号，旧编号保留');
+});
+
+test('every builtin has a frozen fingerprint', () => {
+  for (const id of Object.keys(BUILTIN_CHIPS)) assert.ok(Object.hasOwn(FINGERPRINTS, id), `${id} 缺指纹`);
 });
 ```
 
-- [ ] **Step 2: 跑一次拿到实际指纹，填进 `FINGERPRINTS`**
+- [ ] **Step 2: 一次拿到全部实际指纹，填进 `FINGERPRINTS`**
 
-Run: `cd circuit; node --test test/builtin-chips.test.js`
-Expected: 先 FAIL，报出 6 个实际值；填入后再跑 PASS。
+Run（在 `circuit/` 下）：
+
+```bash
+node --input-type=module -e "import { createHash } from 'node:crypto'; import { BUILTIN_CHIPS } from './lib/builtin-chips.js'; for (const [id, d] of Object.entries(BUILTIN_CHIPS)) console.log(id, createHash('sha256').update(JSON.stringify({ pins: d.pins, circuit: d.circuit })).digest('hex'));"
+```
+
+Expected: 6 行 `编号 指纹`。填进 `FINGERPRINTS` 后跑 `cd circuit; node --test test/builtin-chips.test.js`，PASS。
 
 - [ ] **Step 3: 跑全量**
 
