@@ -9,6 +9,7 @@ import { settleCircuit as settle, tickCircuit as tick, remapState, chipBudget, c
 import { checkPack, packChip, unpackChip, packMessage, pinCandidates, defaultPins } from './pack.js';
 import { emptyLibrary, libraryDefs, addDefs, removeChip, renameInLibrary } from './library.js';
 import { cleanName } from './chip-shape.js';
+import { BUILTIN_CHIPS, isBuiltinId } from './builtin-chips.js';
 import { createRelays } from './relay.js';
 import { TASKS, evaluateTask, remainingPalette } from './tasks.js';
 
@@ -295,7 +296,7 @@ export function reduce(state, action) {
     }
     case 'renameChip': {
       // 改名只改芯片定义的名字：作品里所有这个芯片、我的芯片库一起变。能撤销。
-      if (state.mode !== 'free') return state;
+      if (state.mode !== 'free' || isBuiltinId(action.id)) return state;
       const def = c.chips?.[action.id];
       if (!def) return state;
       const name = cleanName(action.name);
@@ -334,7 +335,8 @@ export function reduce(state, action) {
     }
     case 'placeChip': {
       if (state.mode !== 'free') return state;
-      const defs = collectDefs(libraryDefs(state.library), action.ref);
+      // 自带定义从自带表取，不从库取。
+      const defs = collectDefs({ ...libraryDefs(state.library), ...BUILTIN_CHIPS }, action.ref);
       if (!defs) return state;
       const id = `p${c.nextId}`;
       const part = { id, type: 'chip', x: action.x, y: action.y, rot: 0, params: { ref: action.ref } };
@@ -348,7 +350,7 @@ export function reduce(state, action) {
     case 'collectChip': {
       if (state.mode !== 'free') return state;
       const p = findPart(c, action.id);
-      if (p?.type !== 'chip') return state;
+      if (p?.type !== 'chip' || isBuiltinId(p.params.ref)) return state;
       const defs = collectDefs(c.chips, p.params.ref);
       if (!defs) return state;
       if (!chipBudget({ chips: defs, parts: [p], wires: [] }).ok) return withNotice(state, TOO_BIG);
