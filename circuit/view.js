@@ -182,7 +182,7 @@ export function paletteHtml(state, space) {
   if (state.mode !== 'free') return html;
   html += '<div class="pal-group">我的模块</div>';
   const chips = visibleChips(state.library);
-  if (!chips.length) return html + '<div class="pal-note">点顶栏的做模块，把一块电路打包</div>';
+  if (!chips.length) return html + '<div class="pal-note">点顶栏的封装模块，把一块电路打包</div>';
   return html + chips.map(d => `<div class="pal-item chip" data-chip="${d.id}">` +
     `<button class="pal-del" data-chip-del="${d.id}" aria-label="从我的模块里删掉">×</button>` +
     `${chipMiniArt(d)}<div class="name">${CHIP_ICONS[d.icon] ?? ''} ${escapeText(chipName(d))}</div></div>`).join('');
