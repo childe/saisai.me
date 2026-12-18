@@ -106,3 +106,22 @@ test('v2 rejects oversized chips before expanding', async () => {
   assert.equal(await decodeCircuit(code), null);
   assert.ok(Date.now() - t0 < 1000);
 });
+
+test('chips holding lamp, led and buzzer survive a share link', async () => {
+  const def = makeDef({
+    id: 'kL', n: 4, pins: [['p1', 'a', 'l'], ['p3', 'n', 'r']],
+    parts: [['p1', 'lamp', -4, 0], ['p2', 'led', 0, 0, 0, { color: 'green' }], ['p3', 'buzzer', 4, 0, 0, { sound: 'bird' }]],
+    wires: [['p1.b', 'p2.a'], ['p2.k', 'p3.p']],
+  });
+  const c = makeCircuit({
+    parts: [['p1', 'battery', 10, 10], ['p9', 'chip', 30, 10, 0, { ref: 'kL' }]],
+    wires: [['p1.p', 'p9.1'], ['p9.2', 'p1.n', [[40, 10], [40, 20]]]],
+    chips: chipsOf(def),
+  });
+  const back = await decodeCircuit(await encodeCircuit(c));
+  assert.ok(back, 'decodes');
+  const inner = back.chips.kL.circuit.parts;
+  assert.deepEqual(inner.map(p => p.type), ['lamp', 'led', 'buzzer']);
+  assert.equal(inner[1].params.color, 'green');
+  assert.equal(inner[2].params.sound, 'bird');
+});

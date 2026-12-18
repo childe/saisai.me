@@ -135,13 +135,13 @@ test('pins: multiple wires on one terminal use the earliest wire', () => {
 test('pack rejects empty, forbidden and pinless boxes', () => {
   const c = series();
   assert.equal(checkPack(c, box(60, 40, 70, 50)).reason, 'empty');
-  const lamp = makeCircuit({
-    parts: [['p1', 'battery', 10, 20], ['p2', 'resistor', 20, 10], ['p3', 'lamp', 30, 10]],
+  const sw = makeCircuit({
+    parts: [['p1', 'battery', 10, 20], ['p2', 'resistor', 20, 10], ['p3', 'switch', 30, 10]],
     wires: [['p1.p', 'p2.a', [[18, 20]]], ['p2.b', 'p3.a'], ['p3.b', 'p1.n', [[34, 10], [34, 24], [12, 24]]]],
   });
-  const f = checkPack(lamp, box(17, 7, 33, 13));
+  const f = checkPack(sw, box(17, 7, 33, 13));
   assert.equal(f.reason, 'forbidden');
-  assert.equal(packMessage(lamp, f), '把小灯泡移到框外');
+  assert.equal(packMessage(sw, f), '把开关移到框外');
   const alone = makeCircuit({ parts: [['p1', 'resistor', 20, 10]] });
   assert.equal(checkPack(alone, box(17, 7, 23, 13)).reason, 'noPins');
   assert.equal(packMessage(alone, { reason: 'noPins' }), '模块还没有引脚：用导线连到框外，或者点框里的接线点');
@@ -342,4 +342,20 @@ test('default pins: terminals touching another inside terminal count as connecte
   const c = makeCircuit({ parts: [['p1', 'resistor', 20, 10], ['p2', 'resistor', 24, 10]], wires: [] });
   const got = defaultPins(c, box(17, 7, 27, 13)).map(p => `${p.part}.${p.term}`);
   assert.deepEqual(got, ['p1.a', 'p2.b']);
+});
+
+// 电池 — 电阻 — 灯 — LED — 蜂鸣器 串一圈；框 [17,7]–[43,13] 框住灯、LED、蜂鸣器。
+test('lamp, led and buzzer can go into a chip and solve the same', async () => {
+  const c = makeCircuit({
+    parts: [
+      ['p1', 'battery', 10, 20, 0, { cells: 2 }], ['p2', 'resistor', 14, 10, 0, { ohms: 10 }],
+      ['p3', 'lamp', 20, 10], ['p4', 'led', 30, 10, 0, { color: 'green' }], ['p5', 'buzzer', 40, 10],
+    ],
+    wires: [['p1.p', 'p2.a', [[12, 20]]], ['p2.b', 'p3.a'], ['p3.b', 'p4.a'], ['p4.k', 'p5.p'], ['p5.n', 'p1.n', [[46, 10], [46, 24], [12, 24]]]],
+  });
+  const rect = box(17, 7, 43, 13);
+  assert.equal(checkPack(c, rect).reason, undefined);
+  const k = packChip(c, rect, META);
+  assert.ok(!k.error, k.error);
+  await assertSameSolve(c, k.circuit, byMap(k.idMap));
 });
