@@ -27,18 +27,18 @@ export function drawChip(part, def, style, output = null) {
   const x0 = body.x0 * GRID, y0 = body.y0 * GRID, w = (body.x1 - body.x0) * GRID, h = (body.y1 - body.y0) * GRID;
   const fill = CHIP_COLORS[def.color] ?? CHIP_COLORS[0];
   let out = `<g class="part-art chip">`;
+  const lit = !!output && output.glow > 0 && !!output.color;
+  // 光晕：引脚线和本体后面大一圈的混色圆角矩形，越亮越不透明。
+  if (lit) {
+    const g = 14, a = Math.min(0.85, 0.3 + output.glow * 0.35);
+    out += `<rect class="chip-glow" x="${r1(x0 - g)}" y="${r1(y0 - g)}" width="${r1(w + 2 * g)}" height="${r1(h + 2 * g)}" rx="${10 + g}" fill="${output.color}" opacity="${r1(a * 100) / 100}"/>`;
+  }
   // 引脚：从本体边画到接线点，旁边小编号。
   for (const t of terms) {
     const [px, py] = termPos[t];
     const X = px * GRID, Y = py * GRID;
     const ex = Math.max(x0, Math.min(x0 + w, X)), ey = Math.max(y0, Math.min(y0 + h, Y));
     out += `<line x1="${r1(ex)}" y1="${r1(ey)}" x2="${r1(X)}" y2="${r1(Y)}" stroke="${INK}" stroke-width="4" stroke-linecap="round"/>`;
-  }
-  const lit = !!output && output.glow > 0 && !!output.color;
-  // 光晕：本体后面大一圈的混色圆角矩形，越亮越不透明。
-  if (lit) {
-    const g = 14, a = Math.min(0.85, 0.3 + output.glow * 0.35);
-    out += `<rect class="chip-glow" x="${r1(x0 - g)}" y="${r1(y0 - g)}" width="${r1(w + 2 * g)}" height="${r1(h + 2 * g)}" rx="${10 + g}" fill="${output.color}" opacity="${r1(a * 100) / 100}"/>`;
   }
   out += `<rect class="chip-body" x="${r1(x0)}" y="${r1(y0)}" width="${r1(w)}" height="${r1(h)}" rx="10" fill="${fill}" stroke="${INK}" stroke-width="4"/>`;
   // 本体上再叠一层很淡的同色，像里面透出来的光。
@@ -57,10 +57,10 @@ export function drawChip(part, def, style, output = null) {
   if (output && output.volume > 0) {
     out += `<g transform="translate(${r1(x0 + w - 18)} ${r1(y0 + 14)})"><path class="waves" d="M24 -26 q8 8 0 16 M32 -32 q12 14 0 28" fill="none" stroke="${INK}" stroke-width="2" opacity="${r1((0.3 + output.volume * 0.7) * 100) / 100}"/></g>`;
   }
-  // 里面有零件烧坏：左上角一个深色圆点加「!」。
+  // 里面有零件烧坏：本体左上角外侧一个红点加「!」，不压住引脚线和编号。
   if (output && output.broken.length) {
-    const bx = x0 + 6, by = y0 + 6;
-    out += `<g class="chip-burnt"><circle cx="${r1(bx)}" cy="${r1(by)}" r="17" fill="#b3402c" stroke="#fff" stroke-width="3"/>` +
+    const bx = x0 - 8, by = y0 - 8;
+    out += `<g class="chip-burnt"><circle cx="${r1(bx)}" cy="${r1(by)}" r="15" fill="#b3402c" stroke="#fff" stroke-width="3"/>` +
       `<text x="${r1(bx)}" y="${r1(by + 8)}" text-anchor="middle" class="chip-burnt-text"${upright(bx, by, rot)}>!</text></g>`;
   }
   for (const t of terms) {

@@ -144,3 +144,18 @@ test('chipPanelHtml offers 换新 when parts inside are burnt', () => {
   assert.ok(!none.includes('repairChip') && !none.includes('坏了'));
   assert.equal(chipPanelHtml(s, part, outer()), none);
 });
+
+test('chip glow sits under the pin leads and the burnt mark keeps pin numbers clear', () => {
+  // 上边 3 个引脚、左边 3 个引脚：左上角最挤
+  const def = makeDef({
+    id: 'kCorner', pins: [['p1', 'a', 't'], ['p2', 'a', 't'], ['p3', 'a', 't'], ['p1', 'b', 'l'], ['p2', 'b', 'l'], ['p3', 'b', 'l']],
+    parts: [['p1', 'resistor', -3, 0], ['p2', 'resistor', 0, 0], ['p3', 'resistor', 3, 0]],
+  });
+  const html = drawChip(chipPart('p9', 'kCorner', 0, 0), def, 'cartoon', { glow: 1, color: '#ff0000', volume: 0, broken: ['p9/p1'] });
+  assert.ok(html.indexOf('class="chip-glow"') < html.indexOf('<line'), 'glow drawn before pin leads');
+  const [, cx, cy, r] = html.match(/class="chip-burnt"><circle cx="([-\d.]+)" cy="([-\d.]+)" r="([\d.]+)"/).map(Number);
+  for (const m of html.matchAll(/<text x="([-\d.]+)" y="([-\d.]+)" text-anchor="middle" class="pin-no"/g)) {
+    const d = Math.hypot(Number(m[1]) - cx, Number(m[2]) - 5 - cy);
+    assert.ok(d > r + 6, `pin number at ${m[1]},${m[2]} too close to burnt mark (${d.toFixed(1)})`);
+  }
+});
