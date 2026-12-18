@@ -5,6 +5,7 @@ import {
 } from './circuit.js';
 import { wirePoints, nearestOnRoute } from './geometry.js';
 import { createDamage, repair } from './damage.js';
+import { chipOutputs } from './chip-output.js';
 import { settleCircuit as settle, tickCircuit as tick, remapState, chipBudget, collectDefs } from './chips.js';
 import { checkPack, packChip, unpackChip, packMessage, pinCandidates, defaultPins } from './pack.js';
 import { emptyLibrary, libraryDefs, addDefs, removeChip, renameInLibrary } from './library.js';
@@ -215,6 +216,13 @@ export function reduce(state, action) {
     case 'repair': {
       const d = repair(space.damage, action.id);
       if (d === space.damage) return state;
+      return withSpace(state, { ...space, ...settle(c, d, space.relays, space.caps) });
+    }
+    case 'repairChip': {
+      // 模块里烧坏的零件一次全换新；和单个零件的换新一样不进撤销历史。
+      const broken = chipOutputs(c, space.result, space.damage).get(action.id)?.broken ?? [];
+      if (!broken.length) return state;
+      const d = broken.reduce(repair, space.damage);
       return withSpace(state, { ...space, ...settle(c, d, space.relays, space.caps) });
     }
     case 'select': {

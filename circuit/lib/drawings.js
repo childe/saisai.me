@@ -47,7 +47,7 @@ const glowCircle = (cx, cy, base, glow, color = '#ffd84d') =>
 const BOOM = '<g class="bubble boom"><path d="M0 -38 L9 -14 L34 -20 L18 0 L34 20 L9 14 L0 38 L-9 14 L-34 20 L-18 0 L-34 -20 L-9 -14 Z" fill="#ffb703" stroke="#d62d20" stroke-width="3"/>' +
   '<text x="0" y="7" text-anchor="middle" font-weight="bold">砰！</text></g>';
 
-const LED_COLORS = { red: '#ff4b3e', green: '#3ccf5a', blue: '#3c8bff', yellow: '#ffd23c' };
+export const LED_COLORS = { red: '#ff4b3e', green: '#3ccf5a', blue: '#3c8bff', yellow: '#ffd23c' };
 
 const DRAW = {
   // 连接点：一个实心圆点，本身就是端点（不再叠白色端点圆）。

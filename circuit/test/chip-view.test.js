@@ -4,7 +4,7 @@ import { drawChip, chipViewSvg, chipMiniArt } from '../lib/chip-art.js';
 import { CHIP_ICONS } from '../lib/chip-shape.js';
 import { createEditor, reduce } from '../lib/editor.js';
 import { addDefs, emptyLibrary } from '../lib/library.js';
-import { paletteHtml, chipPanelHtml, packBoxHtml } from '../view.js';
+import { paletteHtml, chipPanelHtml, packBoxHtml, buzzerVolumes } from '../view.js';
 import { makeDef, makeCircuit, chipsOf, chipPart } from './chip-helpers.js';
 
 const inner = () => makeDef({
@@ -109,4 +109,53 @@ test('chip panel title shows the current name and escapes it', () => {
   const p = s.free.circuit.parts.find(x => x.id === 'p9');
   const html = chipPanelHtml(s, p, { ...outer(), name: '红<灯>' });
   assert.ok(html.includes('value="红&lt;灯&gt;"'));
+});
+
+test('drawChip draws glow, waves and burnt mark from outputs', () => {
+  const def = outer(), p = chipPart('p9', 'kOuter', 0, 0);
+  const plain = drawChip(p, def, 'cartoon');
+  assert.equal(drawChip(p, def, 'cartoon', null), plain);
+  assert.ok(!plain.includes('chip-glow') && !plain.includes('waves') && !plain.includes('chip-burnt'));
+  const lit = drawChip(p, def, 'cartoon', { glow: 1, color: '#ffff00', volume: 0, broken: [] });
+  assert.ok(lit.includes('class="chip-glow"') && lit.includes('#ffff00'));
+  assert.ok(!lit.includes('class="waves"') && !lit.includes('chip-burnt'));
+  const loud = drawChip(p, def, 'cartoon', { glow: 0, color: null, volume: 0.5, broken: ['p9/p4'] });
+  assert.ok(loud.includes('class="waves"') && loud.includes('chip-burnt') && !loud.includes('chip-glow'));
+});
+
+test('buzzerVolumes includes buzzers inside chips', () => {
+  const bz = makeDef({ id: 'kBz', pins: [['p2', 'a', 'l'], ['p3', 'n', 'r']], parts: [['p2', 'resistor', -3, 0, 0, { ohms: 10 }], ['p3', 'buzzer', 3, 0, 0, { sound: 'bird' }]], wires: [['p2.b', 'p3.p']] });
+  const c = makeCircuit({
+    parts: [['p1', 'battery', 10, 10, 0, { cells: 2 }], ['p9', 'chip', 30, 10, 0, { ref: 'kBz' }]],
+    wires: [['p1.p', 'p9.1', [[10, 6], [27, 6]]], ['p9.2', 'p1.n', [[40, 10], [40, 20], [12, 20]]]],
+    chips: chipsOf(bz),
+  });
+  const s = reduce(createEditor(), { type: 'loadShared', circuit: c });
+  assert.ok(buzzerVolumes(s).bird?.volume > 0);
+});
+
+test('chipPanelHtml offers 换新 when parts inside are burnt', () => {
+  const s = withChips();
+  const part = chipPart('p9', 'kOuter', 30, 10);
+  const two = chipPanelHtml(s, part, outer(), 2);
+  assert.ok(two.includes('里面坏了 2 个零件'));
+  assert.ok(two.includes('data-action="repairChip"') && two.includes('换新'));
+  const none = chipPanelHtml(s, part, outer(), 0);
+  assert.ok(!none.includes('repairChip') && !none.includes('坏了'));
+  assert.equal(chipPanelHtml(s, part, outer()), none);
+});
+
+test('chip glow sits under the pin leads and the burnt mark keeps pin numbers clear', () => {
+  // 上边 3 个引脚、左边 3 个引脚：左上角最挤
+  const def = makeDef({
+    id: 'kCorner', pins: [['p1', 'a', 't'], ['p2', 'a', 't'], ['p3', 'a', 't'], ['p1', 'b', 'l'], ['p2', 'b', 'l'], ['p3', 'b', 'l']],
+    parts: [['p1', 'resistor', -3, 0], ['p2', 'resistor', 0, 0], ['p3', 'resistor', 3, 0]],
+  });
+  const html = drawChip(chipPart('p9', 'kCorner', 0, 0), def, 'cartoon', { glow: 1, color: '#ff0000', volume: 0, broken: ['p9/p1'] });
+  assert.ok(html.indexOf('class="chip-glow"') < html.indexOf('<line'), 'glow drawn before pin leads');
+  const [, cx, cy, r] = html.match(/class="chip-burnt"><circle cx="([-\d.]+)" cy="([-\d.]+)" r="([\d.]+)"/).map(Number);
+  for (const m of html.matchAll(/<text x="([-\d.]+)" y="([-\d.]+)" text-anchor="middle" class="pin-no"/g)) {
+    const d = Math.hypot(Number(m[1]) - cx, Number(m[2]) - 5 - cy);
+    assert.ok(d > r + 6, `pin number at ${m[1]},${m[2]} too close to burnt mark (${d.toFixed(1)})`);
+  }
 });

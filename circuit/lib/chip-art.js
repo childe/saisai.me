@@ -15,7 +15,8 @@ const nameSize = def => {
   return n > 4 ? ` style="font-size:${Math.max(9, Math.floor(72 / n))}px"` : '';
 };
 
-export function drawChip(part, def, style) {
+// output：模块里灯、LED、蜂鸣器的汇总（chip-output.js 的一项），null 表示不画光、声、坏。
+export function drawChip(part, def, style, output = null) {
   void style;
   const rot = part.rot ?? 0;
   if (!def) {
@@ -26,6 +27,12 @@ export function drawChip(part, def, style) {
   const x0 = body.x0 * GRID, y0 = body.y0 * GRID, w = (body.x1 - body.x0) * GRID, h = (body.y1 - body.y0) * GRID;
   const fill = CHIP_COLORS[def.color] ?? CHIP_COLORS[0];
   let out = `<g class="part-art chip">`;
+  const lit = !!output && output.glow > 0 && !!output.color;
+  // 光晕：引脚线和本体后面大一圈的混色圆角矩形，越亮越不透明。
+  if (lit) {
+    const g = 14, a = Math.min(0.85, 0.3 + output.glow * 0.35);
+    out += `<rect class="chip-glow" x="${r1(x0 - g)}" y="${r1(y0 - g)}" width="${r1(w + 2 * g)}" height="${r1(h + 2 * g)}" rx="${10 + g}" fill="${output.color}" opacity="${r1(a * 100) / 100}"/>`;
+  }
   // 引脚：从本体边画到接线点，旁边小编号。
   for (const t of terms) {
     const [px, py] = termPos[t];
@@ -34,6 +41,8 @@ export function drawChip(part, def, style) {
     out += `<line x1="${r1(ex)}" y1="${r1(ey)}" x2="${r1(X)}" y2="${r1(Y)}" stroke="${INK}" stroke-width="4" stroke-linecap="round"/>`;
   }
   out += `<rect class="chip-body" x="${r1(x0)}" y="${r1(y0)}" width="${r1(w)}" height="${r1(h)}" rx="10" fill="${fill}" stroke="${INK}" stroke-width="4"/>`;
+  // 本体上再叠一层很淡的同色，像里面透出来的光。
+  if (lit) out += `<rect x="${r1(x0)}" y="${r1(y0)}" width="${r1(w)}" height="${r1(h)}" rx="10" fill="${output.color}" opacity="0.25" pointer-events="none"/>`;
   const icon = CHIP_ICONS[def.icon] ?? CHIP_ICONS[0];
   out += `<g${upright(0, 0, rot)}><text x="0" y="-4" text-anchor="middle" class="chip-icon">${icon}</text>` +
     `<text x="0" y="22" text-anchor="middle" class="chip-name"${nameSize(def)}>${escapeText(chipName(def))}</text></g>`;
@@ -43,6 +52,16 @@ export function drawChip(part, def, style) {
     const nx = px * GRID - Math.sign(px) * (Math.abs(px) === chipShape(def).half ? 26 : 0);
     const ny = py * GRID - Math.sign(py) * (Math.abs(py) === chipShape(def).half ? 22 : 0);
     out += `<text x="${r1(nx)}" y="${r1(ny + 5)}" text-anchor="middle" class="pin-no"${upright(nx, ny, rot)}>${t}</text>`;
+  }
+  // 里面的蜂鸣器在响：右上角外侧画声波（和蜂鸣器零件同样的线）。
+  if (output && output.volume > 0) {
+    out += `<g transform="translate(${r1(x0 + w - 18)} ${r1(y0 + 14)})"><path class="waves" d="M24 -26 q8 8 0 16 M32 -32 q12 14 0 28" fill="none" stroke="${INK}" stroke-width="2" opacity="${r1((0.3 + output.volume * 0.7) * 100) / 100}"/></g>`;
+  }
+  // 里面有零件烧坏：本体左上角外侧一个红点加「!」，不压住引脚线和编号。
+  if (output && output.broken.length) {
+    const bx = x0 - 8, by = y0 - 8;
+    out += `<g class="chip-burnt"><circle cx="${r1(bx)}" cy="${r1(by)}" r="15" fill="#b3402c" stroke="#fff" stroke-width="3"/>` +
+      `<text x="${r1(bx)}" y="${r1(by + 8)}" text-anchor="middle" class="chip-burnt-text"${upright(bx, by, rot)}>!</text></g>`;
   }
   for (const t of terms) {
     const [px, py] = termPos[t];

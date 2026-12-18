@@ -8,6 +8,8 @@ import { drawPart } from './lib/drawings.js';
 import { TASKS, remainingPalette } from './lib/tasks.js';
 import { taskbarHtml, taskbarCacheKey } from './lib/taskbar.js';
 import { drawChip, chipMiniArt, chipViewSvg } from './lib/chip-art.js';
+import { chipOutputs } from './lib/chip-output.js';
+import { expand } from './lib/chips.js';
 import { chipShape, CHIP_ICONS, CHIP_COLORS, CHIP_NAME_MAX, chipName, escapeText } from './lib/chip-shape.js';
 import { visibleChips } from './lib/library.js';
 
@@ -126,6 +128,7 @@ export function wireItems(state, space, extra = () => '') {
 function partItems(state, space) {
   const { circuit, result, damage, relays } = space;
   const sel = state.selection;
+  const outputs = chipOutputs(circuit, result, damage);
   return circuit.parts.map(p => {
     const vis = partVisual(p, result.ok ? result.parts[p.id] : undefined, damage, result.ok, relays);
     const selected = sel?.kind === 'part' && sel.id === p.id;
@@ -136,7 +139,7 @@ function partItems(state, space) {
       return {
         id: p.id, vis,
         attrs: { 'data-id': p.id, class: 'part chip', transform: `translate(${p.x * GRID} ${p.y * GRID}) rotate(${p.rot * 90})` },
-        html: selBox + drawChip(p, def, state.style),
+        html: selBox + drawChip(p, def, state.style, outputs.get(p.id) ?? null),
       };
     }
     let art = drawPart(p, state.style, vis);
@@ -199,7 +202,8 @@ function renderPalette(dom, state, space) {
 }
 
 // 选中芯片时的面板。
-export function chipPanelHtml(state, p, def) {
+// brokenCount：模块里烧坏的零件数，大于 0 时给「换新」。
+export function chipPanelHtml(state, p, def, brokenCount = 0) {
   const inLib = visibleChips(state.library).some(d => d.id === p.params.ref);
   // 标题就是名字输入框：点一下直接改，回车或点别处就改好。
   let html = def
@@ -209,6 +213,9 @@ export function chipPanelHtml(state, p, def) {
   if (def) {
     html += '<div class="row"><button class="btn" data-action="peek">看里面</button><button class="btn" data-action="unpack">拆开</button></div>';
     if (!inLib) html += '<div class="row"><button class="btn" data-action="collect">收进我的模块</button></div>';
+  }
+  if (brokenCount > 0) {
+    html += `<p class="chip-broken">里面坏了 ${brokenCount} 个零件</p><div class="row"><button class="btn on" data-action="repairChip">换新</button></div>`;
   }
   return html + '<div class="row"><button class="btn" data-action="rotate">旋转 90°</button><button class="btn danger" data-action="deletePart">删除</button></div>';
 }
@@ -264,8 +271,9 @@ function renderPanel(dom, state, space) {
     const p = circuit.parts.find(x => x.id === sel.id);
     if (p?.type === 'chip') {
       const def = circuit.chips?.[p.params.ref];
-      key = JSON.stringify(['chip', p.id, p.params.ref, def?.name ?? '', visibleChips(state.library).some(d => d.id === p.params.ref)]);
-      if (key !== panelKey) html = chipPanelHtml(state, p, def);
+      const brokenCount = chipOutputs(circuit, space.result, damage).get(p.id)?.broken.length ?? 0;
+      key = JSON.stringify(['chip', p.id, p.params.ref, def?.name ?? '', visibleChips(state.library).some(d => d.id === p.params.ref), brokenCount]);
+      if (key !== panelKey) html = chipPanelHtml(state, p, def, brokenCount);
     } else if (p?.type === 'node') {
       key = JSON.stringify(['node', p.id, state.mode, lockedItem(p)]);
       if (key !== panelKey) html = '<h2>连接点</h2>' + (lockedItem(p) ? '' : '<div class="row"><button class="btn danger" data-action="deletePart">删除</button></div>');
@@ -339,11 +347,11 @@ function flowMarkup(space) {
   };
 }
 
-// 当前空间的蜂鸣器按声音分组，每组取音量、油门的最大值，如 { beep: { volume: 0.8, drive: 0.2 } }。
+// 当前空间的蜂鸣器（含模块里的）按声音分组，每组取音量、油门的最大值，如 { beep: { volume: 0.8, drive: 0.2 } }。
 export function buzzerVolumes(state) {
   const { circuit, result, damage } = activeSpace(state);
   const out = {};
-  for (const p of circuit.parts) {
+  for (const p of expand(circuit).parts) {
     if (p.type !== 'buzzer') continue;
     const sound = p.params.sound ?? 'beep';
     const { volume, drive } = partVisual(p, result.ok ? result.parts[p.id] : undefined, damage, result.ok);

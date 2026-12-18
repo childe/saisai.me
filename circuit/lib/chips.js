@@ -3,9 +3,9 @@ import { partInfo } from './chip-shape.js';
 import { terminalPoint, rotatePoint } from './geometry.js';
 import { settle, tick } from './engine.js';
 
-// 芯片里不许放「要操作或要看」的零件。
+// 芯片里不许放要操作的零件和要读数的零件；灯、LED、蜂鸣器可以放，模块本体替它们发光、出声。
 export const FORBIDDEN_IN_CHIP = new Set([
-  'switch', 'button', 'spdt', 'dpdt', 'lamp', 'led', 'motor', 'buzzer', 'display', 'ammeter', 'voltmeter', 'rheostat',
+  'switch', 'button', 'spdt', 'dpdt', 'motor', 'display', 'ammeter', 'voltmeter', 'rheostat',
 ]);
 
 const hasChip = c => c.parts.some(p => p.type === 'chip');

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createEditor, reduce, activeSpace } from '../lib/editor.js';
 import { settleCircuit } from '../lib/chips.js';
+import { chipOutputs } from '../lib/chip-output.js';
 import { emptyLibrary, visibleChips, addDefs, removeChip, libraryDefs } from '../lib/library.js';
 import { makeDef, makeCircuit, chipsOf } from './chip-helpers.js';
 
@@ -298,4 +299,27 @@ test('pack with a name, then rename the chip everywhere', () => {
   // 名字没变、芯片不存在：不动
   assert.equal(reduce(s, { type: 'renameChip', id: 'kN', name: '新名字' }), s);
   assert.equal(reduce(s, { type: 'renameChip', id: 'kZ', name: 'x' }), s);
+});
+
+test('repairChip replaces burnt parts inside a chip without touching history', () => {
+  // 模块：引脚 1 → 47 Ω → LED → 引脚 2；4 节电池过流烧坏，2 节约 21 mA 正好亮。
+  const led = makeDef({
+    id: 'kLed', pins: [['p2', 'a', 'l'], ['p3', 'k', 'r']],
+    parts: [['p2', 'resistor', -3, 0, 0, { ohms: 47 }], ['p3', 'led', 3, 0]], wires: [['p2.b', 'p3.a']],
+  });
+  let s = load(makeCircuit({
+    parts: [['p1', 'battery', 10, 10, 0, { cells: 4 }], ['p9', 'chip', 30, 10, 0, { ref: 'kLed' }]],
+    wires: [['p1.p', 'p9.1', [[10, 6], [27, 6]]], ['p9.2', 'p1.n', [[40, 10], [40, 20], [12, 20]]]],
+    chips: chipsOf(led),
+  }));
+  const outOf = st => chipOutputs(free(st).circuit, free(st).result, free(st).damage).get('p9');
+  assert.deepEqual(outOf(s).broken, ['p9/p3']);
+  s = reduce(s, { type: 'setParam', id: 'p1', key: 'cells', value: 2 });
+  assert.deepEqual(outOf(s).broken, ['p9/p3'], 'still burnt until replaced');
+  const before = free(s).history.length;
+  s = reduce(s, { type: 'repairChip', id: 'p9' });
+  assert.deepEqual(outOf(s).broken, []);
+  assert.ok(outOf(s).glow > 0);
+  assert.equal(free(s).history.length, before);
+  assert.equal(reduce(s, { type: 'repairChip', id: 'p9' }), s, 'nothing to replace');
 });

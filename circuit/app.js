@@ -467,6 +467,7 @@ dom.panel.addEventListener('click', e => {
       break;
     case 'toggle': dispatch({ type: 'toggle', id }); break;
     case 'repair': dispatch({ type: 'repair', id }); break;
+    case 'repairChip': dispatch({ type: 'repairChip', id }); break;
     case 'rotate': dispatch({ type: 'rotate', id }); break;
     case 'deletePart': dispatch({ type: 'deletePart', id }); break;
     case 'deleteWire': dispatch({ type: 'deleteWire', id }); break;
