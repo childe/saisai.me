@@ -4,7 +4,7 @@ import { drawChip, chipViewSvg, chipMiniArt } from '../lib/chip-art.js';
 import { CHIP_ICONS } from '../lib/chip-shape.js';
 import { createEditor, reduce } from '../lib/editor.js';
 import { addDefs, emptyLibrary } from '../lib/library.js';
-import { paletteHtml, chipPanelHtml, packBoxHtml } from '../view.js';
+import { paletteHtml, chipPanelHtml, packBoxHtml, buzzerVolumes } from '../view.js';
 import { makeDef, makeCircuit, chipsOf, chipPart } from './chip-helpers.js';
 
 const inner = () => makeDef({
@@ -121,4 +121,15 @@ test('drawChip draws glow, waves and burnt mark from outputs', () => {
   assert.ok(!lit.includes('class="waves"') && !lit.includes('chip-burnt'));
   const loud = drawChip(p, def, 'cartoon', { glow: 0, color: null, volume: 0.5, broken: ['p9/p4'] });
   assert.ok(loud.includes('class="waves"') && loud.includes('chip-burnt') && !loud.includes('chip-glow'));
+});
+
+test('buzzerVolumes includes buzzers inside chips', () => {
+  const bz = makeDef({ id: 'kBz', pins: [['p2', 'a', 'l'], ['p3', 'n', 'r']], parts: [['p2', 'resistor', -3, 0, 0, { ohms: 10 }], ['p3', 'buzzer', 3, 0, 0, { sound: 'bird' }]], wires: [['p2.b', 'p3.p']] });
+  const c = makeCircuit({
+    parts: [['p1', 'battery', 10, 10, 0, { cells: 2 }], ['p9', 'chip', 30, 10, 0, { ref: 'kBz' }]],
+    wires: [['p1.p', 'p9.1', [[10, 6], [27, 6]]], ['p9.2', 'p1.n', [[40, 10], [40, 20], [12, 20]]]],
+    chips: chipsOf(bz),
+  });
+  const s = reduce(createEditor(), { type: 'loadShared', circuit: c });
+  assert.ok(buzzerVolumes(s).bird?.volume > 0);
 });

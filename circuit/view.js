@@ -9,6 +9,7 @@ import { TASKS, remainingPalette } from './lib/tasks.js';
 import { taskbarHtml, taskbarCacheKey } from './lib/taskbar.js';
 import { drawChip, chipMiniArt, chipViewSvg } from './lib/chip-art.js';
 import { chipOutputs } from './lib/chip-output.js';
+import { expand } from './lib/chips.js';
 import { chipShape, CHIP_ICONS, CHIP_COLORS, CHIP_NAME_MAX, chipName, escapeText } from './lib/chip-shape.js';
 import { visibleChips } from './lib/library.js';
 
@@ -341,11 +342,11 @@ function flowMarkup(space) {
   };
 }
 
-// 当前空间的蜂鸣器按声音分组，每组取音量、油门的最大值，如 { beep: { volume: 0.8, drive: 0.2 } }。
+// 当前空间的蜂鸣器（含模块里的）按声音分组，每组取音量、油门的最大值，如 { beep: { volume: 0.8, drive: 0.2 } }。
 export function buzzerVolumes(state) {
   const { circuit, result, damage } = activeSpace(state);
   const out = {};
-  for (const p of circuit.parts) {
+  for (const p of expand(circuit).parts) {
     if (p.type !== 'buzzer') continue;
     const sound = p.params.sound ?? 'beep';
     const { volume, drive } = partVisual(p, result.ok ? result.parts[p.id] : undefined, damage, result.ok);
