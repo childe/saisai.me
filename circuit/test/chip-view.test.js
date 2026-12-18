@@ -133,3 +133,14 @@ test('buzzerVolumes includes buzzers inside chips', () => {
   const s = reduce(createEditor(), { type: 'loadShared', circuit: c });
   assert.ok(buzzerVolumes(s).bird?.volume > 0);
 });
+
+test('chipPanelHtml offers 换新 when parts inside are burnt', () => {
+  const s = withChips();
+  const part = chipPart('p9', 'kOuter', 30, 10);
+  const two = chipPanelHtml(s, part, outer(), 2);
+  assert.ok(two.includes('里面坏了 2 个零件'));
+  assert.ok(two.includes('data-action="repairChip"') && two.includes('换新'));
+  const none = chipPanelHtml(s, part, outer(), 0);
+  assert.ok(!none.includes('repairChip') && !none.includes('坏了'));
+  assert.equal(chipPanelHtml(s, part, outer()), none);
+});
