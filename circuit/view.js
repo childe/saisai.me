@@ -8,6 +8,7 @@ import { drawPart } from './lib/drawings.js';
 import { TASKS, remainingPalette } from './lib/tasks.js';
 import { taskbarHtml, taskbarCacheKey } from './lib/taskbar.js';
 import { drawChip, chipMiniArt, chipViewSvg } from './lib/chip-art.js';
+import { chipOutputs } from './lib/chip-output.js';
 import { chipShape, CHIP_ICONS, CHIP_COLORS, CHIP_NAME_MAX, chipName, escapeText } from './lib/chip-shape.js';
 import { visibleChips } from './lib/library.js';
 
@@ -126,6 +127,7 @@ export function wireItems(state, space, extra = () => '') {
 function partItems(state, space) {
   const { circuit, result, damage, relays } = space;
   const sel = state.selection;
+  const outputs = chipOutputs(circuit, result, damage);
   return circuit.parts.map(p => {
     const vis = partVisual(p, result.ok ? result.parts[p.id] : undefined, damage, result.ok, relays);
     const selected = sel?.kind === 'part' && sel.id === p.id;
@@ -136,7 +138,7 @@ function partItems(state, space) {
       return {
         id: p.id, vis,
         attrs: { 'data-id': p.id, class: 'part chip', transform: `translate(${p.x * GRID} ${p.y * GRID}) rotate(${p.rot * 90})` },
-        html: selBox + drawChip(p, def, state.style),
+        html: selBox + drawChip(p, def, state.style, outputs.get(p.id) ?? null),
       };
     }
     let art = drawPart(p, state.style, vis);

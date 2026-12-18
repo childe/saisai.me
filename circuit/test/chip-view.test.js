@@ -110,3 +110,15 @@ test('chip panel title shows the current name and escapes it', () => {
   const html = chipPanelHtml(s, p, { ...outer(), name: '红<灯>' });
   assert.ok(html.includes('value="红&lt;灯&gt;"'));
 });
+
+test('drawChip draws glow, waves and burnt mark from outputs', () => {
+  const def = outer(), p = chipPart('p9', 'kOuter', 0, 0);
+  const plain = drawChip(p, def, 'cartoon');
+  assert.equal(drawChip(p, def, 'cartoon', null), plain);
+  assert.ok(!plain.includes('chip-glow') && !plain.includes('waves') && !plain.includes('chip-burnt'));
+  const lit = drawChip(p, def, 'cartoon', { glow: 1, color: '#ffff00', volume: 0, broken: [] });
+  assert.ok(lit.includes('class="chip-glow"') && lit.includes('#ffff00'));
+  assert.ok(!lit.includes('class="waves"') && !lit.includes('chip-burnt'));
+  const loud = drawChip(p, def, 'cartoon', { glow: 0, color: null, volume: 0.5, broken: ['p9/p4'] });
+  assert.ok(loud.includes('class="waves"') && loud.includes('chip-burnt') && !loud.includes('chip-glow'));
+});
