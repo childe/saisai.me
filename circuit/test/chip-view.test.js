@@ -68,7 +68,7 @@ test('palette lists library chips only in free mode', () => {
   let s = createEditor();
   const html0 = paletteHtml(s, s.free);
   assert.ok(html0.includes('我的模块'));
-  assert.ok(html0.includes('点顶栏的做模块，把一块电路打包'));
+  assert.ok(html0.includes('点顶栏的封装模块，把一块电路打包'));
   s = reduce(s, { type: 'setLibrary', library: addDefs(emptyLibrary(), chipsOf(inner(), outer()), 'kOuter') });
   const html = paletteHtml(s, s.free);
   assert.equal(count(html, /data-chip="/g), 1);
