@@ -59,9 +59,9 @@ export function drawChip(part, def, style, output = null) {
   }
   // 里面有零件烧坏：左上角一个深色圆点加「!」。
   if (output && output.broken.length) {
-    const bx = x0 + 4, by = y0 + 4;
-    out += `<g class="chip-burnt"><circle cx="${r1(bx)}" cy="${r1(by)}" r="13" fill="#5a4a3e" stroke="#fff" stroke-width="2"/>` +
-      `<text x="${r1(bx)}" y="${r1(by + 6)}" text-anchor="middle" class="chip-burnt-text"${upright(bx, by, rot)}>!</text></g>`;
+    const bx = x0 + 6, by = y0 + 6;
+    out += `<g class="chip-burnt"><circle cx="${r1(bx)}" cy="${r1(by)}" r="17" fill="#b3402c" stroke="#fff" stroke-width="3"/>` +
+      `<text x="${r1(bx)}" y="${r1(by + 8)}" text-anchor="middle" class="chip-burnt-text"${upright(bx, by, rot)}>!</text></g>`;
   }
   for (const t of terms) {
     const [px, py] = termPos[t];
