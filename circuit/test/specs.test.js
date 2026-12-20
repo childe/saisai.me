@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { specRows, readingText, formatOhms, formatCurrent, formatVoltage, formatPower } from '../lib/specs.js';
+import { specRows, readingText, wireReadingText, formatOhms, formatCurrent, formatVoltage, formatPower } from '../lib/specs.js';
 import { PART_TYPES, defaultParams } from '../lib/parts.js';
 
 const part = (type, params = {}) => ({ id: 'X', type, params: { ...defaultParams(type), ...params } });
@@ -49,4 +49,14 @@ test('readingText', () => {
   assert.equal(readingText(part('relay'), { v: 1.5, i: 0.05, p: 0.075 }, true), '1.50V 50mA 0.075W');
   assert.equal(readingText(part('lamp'), undefined, false), '--');
   assert.equal(readingText(part('display'), { v: 0, i: 0 }, true), null);
+});
+
+// 导线的正负只表示画线时从哪头连到哪头，对孩子没意义，只显示大小。
+test('wireReadingText', () => {
+  assert.equal(wireReadingText({ i: 0.291 }, true), '291mA');
+  assert.equal(wireReadingText({ i: -0.291 }, true), '291mA');
+  assert.equal(wireReadingText({ i: -1.5 }, true), '1.50A');
+  assert.equal(wireReadingText({ i: 0 }, true), '0mA');
+  assert.equal(wireReadingText(undefined, true), '--');
+  assert.equal(wireReadingText({ i: 0.2 }, false), '--');
 });
