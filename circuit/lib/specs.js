@@ -110,3 +110,9 @@ export function readingText(part, reading, ok) {
   if (!ok || !reading) return '--';
   return `${formatVoltage(reading.v)} ${formatCurrent(reading.i)} ${formatPower(reading.p)}`;
 }
+
+// 选中导线时标题后面的电流。导线的正负只表示画线方向，只显示大小。
+export function wireReadingText(reading, ok) {
+  if (!ok || !reading) return '--';
+  return formatCurrent(Math.abs(reading.i));
+}

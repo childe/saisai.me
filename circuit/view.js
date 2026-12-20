@@ -3,7 +3,7 @@ import { activeSpace } from './lib/editor.js';
 import { PARTS, PART_TYPES, wireR } from './lib/parts.js';
 import { GRID, wirePoints, LEVER_RECT } from './lib/geometry.js';
 import { partVisual, wireFlow } from './lib/viewmodel.js';
-import { specRows, readingText, formatOhms } from './lib/specs.js';
+import { specRows, readingText, wireReadingText, formatOhms } from './lib/specs.js';
 import { drawPart } from './lib/drawings.js';
 import { TASKS, remainingPalette } from './lib/tasks.js';
 import { taskbarHtml, taskbarCacheKey } from './lib/taskbar.js';
@@ -313,12 +313,15 @@ function renderPanel(dom, state, space) {
     }
   } else if (sel?.kind === 'wire' && circuit.wires.some(w => w.id === sel.id)) {
     const w = circuit.wires.find(x => x.id === sel.id);
+    const free = state.mode === 'free';
     key = JSON.stringify(['wire', sel.id, state.mode, lockedItem(w)]);
     if (key !== panelKey) {
-      html = '<h2>导线</h2>' +
-        (state.mode === 'free' ? `<dl class="specs"><dt>电阻</dt><dd>${formatOhms(wireR(w))}</dd></dl>` : '') +
+      html = `<h2>导线${free ? '<span class="reading"></span>' : ''}</h2>` +
+        (free ? `<dl class="specs"><dt>电阻</dt><dd>${formatOhms(wireR(w))}</dd></dl>` : '') +
         (lockedItem(w) ? '' : '<div class="row"><button class="btn danger" data-action="deleteWire">删除</button></div>');
     }
+    // 电流和元件读数一样只在自由搭建里给：小任务里有猜电流表读数的关。
+    if (free) readingNow = wireReadingText(space.result.ok ? space.result.wires[w.id] : undefined, space.result.ok);
   }
   if (key === 'none') {
     dom.panel.hidden = true;
