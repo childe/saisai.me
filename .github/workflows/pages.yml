@@ -1,0 +1,40 @@
+# 发布 saisai.me：复制站点，给 JS、CSS 加内容版本号，再发到 GitHub Pages。
+# 版本号只写进发布的副本，仓库里的文件不变。见 tools/stamp-versions.mjs。
+name: Deploy site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build site copy
+        # 和原来「从分支发布」一样发布仓库里的所有文件，只去掉点开头的文件。
+        run: |
+          mkdir _site
+          git archive HEAD | tar -x -C _site
+          find _site -name '.*' -mindepth 1 -prune -exec rm -rf {} +
+      - name: Add version numbers
+        run: node tools/stamp-versions.mjs _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
