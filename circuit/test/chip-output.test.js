@@ -8,6 +8,12 @@ import { createRelays } from '../lib/relay.js';
 import { createCaps } from '../lib/caps.js';
 import { makeDef, makeCircuit, chipsOf } from './chip-helpers.js';
 
+test('mixGlow keeps following the current ratio past rated brightness', () => {
+  // 红 1.5、绿 1：红绿按 1.5:1 混，绿通道是红通道的 2/3
+  assert.equal(mixGlow([{ glow: 1.5, color: '#ff0000' }, { glow: 1, color: '#00ff00' }]).color, '#ffaa00');
+  assert.equal(mixGlow([{ glow: 1, color: '#ff0000' }, { glow: 1.5, color: '#00ff00' }]).color, '#aaff00');
+});
+
 test('mixGlow adds colors and scales to the brightest channel', () => {
   assert.deepEqual(mixGlow([{ glow: 1, color: '#ff0000' }]), { glow: 1, color: '#ff0000' });
   assert.deepEqual(mixGlow([{ glow: 1, color: '#ff0000' }, { glow: 1, color: '#00ff00' }]), { glow: 1, color: '#ffff00' });

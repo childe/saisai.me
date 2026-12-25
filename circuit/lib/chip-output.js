@@ -9,15 +9,14 @@ const LAMP_COLOR = '#ffd84d';
 const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const hex2 = v => Math.round(v).toString(16).padStart(2, '0');
 
-// 加法混色：权重 min(glow, 1)，各通道加起来再整体放大到最亮通道 255；亮度取最大的 glow。
+// 加法混色：权重就是 glow（不封顶，过载时比例照样跟着电流走），各通道加起来再整体放大到最亮通道 255；亮度取最大的 glow。
 export function mixGlow(items) {
   const sum = [0, 0, 0];
   let glow = 0;
   for (const { glow: g, color } of items) {
     if (!(g > 0)) continue;
     glow = Math.max(glow, g);
-    const w = Math.min(g, 1);
-    rgb(color).forEach((c, k) => { sum[k] += w * c; });
+    rgb(color).forEach((c, k) => { sum[k] += g * c; });
   }
   const top = Math.max(...sum);
   if (!(glow > 0) || !(top > 0)) return { glow: 0, color: null };
