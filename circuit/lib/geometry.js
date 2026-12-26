@@ -1,5 +1,6 @@
 // 网格、端点坐标（含旋转）、触控命中、导线直角走线。坐标单位：网格。
 import { partInfo } from './chip-shape.js';
+import { mechPose } from './pose.js';
 
 export const GRID = 40;
 export const BOARD = Object.freeze({ w: 84, h: 54 });
@@ -122,7 +123,19 @@ export function joinRoute(pts1, pts2) {
   return simplifyRoute([...pts1, ...pts2.slice(1)]).slice(1, -1);
 }
 
-export function hitTest(circuit, pt, k = 1, selWire = null) {
+// 机械元件按实际姿态（mechPose）把 pt 转到本地坐标；转轮是圆。
+function hitMech(circuit, mech, p, info, pt, k) {
+  const pose = mechPose(circuit, mech, p);
+  const dx = pt[0] - pose.x, dy = pt[1] - pose.y;
+  const b = grow(info.body, k);
+  if (p.type === 'wheel') return Math.hypot(dx, dy) <= Math.max(info.body.x1, b.x1);
+  const th = pose.deg * Math.PI / 180;
+  const x = dx * Math.cos(th) + dy * Math.sin(th), y = -dx * Math.sin(th) + dy * Math.cos(th);
+  return x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
+}
+
+// mech：机械状态，粘在转轮上的磁铁和转轮按实际姿态命中。本体命中时转轮排在所有元件之后。
+export function hitTest(circuit, pt, k = 1, selWire = null, mech = null) {
   const { termR, lever, body } = touchAreas(k);
   const parts = [...circuit.parts].reverse();
   let best = null, bestD = Infinity;
@@ -152,13 +165,18 @@ export function hitTest(circuit, pt, k = 1, selWire = null) {
     const [x, y] = toLocal(p, pt);
     if (x >= r.x0 && x <= r.x1 && y >= r.y0 && y < r.y1) return { kind: 'lever', id: p.id };
   }
-  for (const p of parts) {
-    if (p.type === 'node') continue; // 连接点没有本体，只有端点
+  const bodyHit = p => {
     const info = partInfo(p, circuit.chips);
+    if (info.mech) return hitMech(circuit, mech, p, info, pt, k);
     const b = info.body ? grow(info.body, k) : body;
     const [x, y] = toLocal(p, pt);
-    if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1) return { kind: 'part', id: p.id };
+    return x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
+  };
+  for (const p of parts) {
+    if (p.type === 'node' || p.type === 'wheel') continue; // 连接点没有本体，只有端点；转轮最后判
+    if (bodyHit(p)) return { kind: 'part', id: p.id };
   }
+  for (const p of parts) if (p.type === 'wheel' && bodyHit(p)) return { kind: 'part', id: p.id };
   for (const w of [...circuit.wires].reverse()) {
     const pts = wirePoints(circuit, w);
     if (!pts) continue;

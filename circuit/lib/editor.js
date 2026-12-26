@@ -55,6 +55,7 @@ export function createEditor() {
     muted: false,
     selection: null,
     confirmClear: false,
+    pendingLoad: null, // 等确认后要载入自由搭建的电路（转速表示例）；为空时确认框是普通的清空 / 重来
     free: makeSpace(createCircuit()),
     task: makeTaskSpace(0),
     library: emptyLibrary(),
@@ -114,7 +115,7 @@ function restartTask(state, space, task) {
     ...space, ...settle(fresh, createDamage(), createRelays(), undefined, createMech()), history: [],
     variantIndex, variant, progress: task.initProgress(), passed: false, hint: null,
   };
-  return withSpace(state, next, { confirmClear: false, selection: null });
+  return withSpace(state, next, { confirmClear: false, pendingLoad: null, selection: null });
 }
 
 // 松开电路里所有按住的按钮（只换 parts 数组，没有按住的就原样返回）
@@ -137,7 +138,7 @@ export function reduce(state, action) {
         const left = state.mode;
         const sp = state[left];
         const parts = releaseButtons(sp.circuit.parts);
-        const out = { ...state, mode: action.mode, selection: null, confirmClear: false, ...CHIP_UI_OFF };
+        const out = { ...state, mode: action.mode, selection: null, confirmClear: false, pendingLoad: null, ...CHIP_UI_OFF };
         if (parts === sp.circuit.parts) return out;
         const circuit = { ...sp.circuit, parts, rev: sp.circuit.rev + 1, topoRev: sp.circuit.topoRev + 1 };
         // 重新 settle 但保留损坏和继电器状态
@@ -260,23 +261,32 @@ export function reduce(state, action) {
       return withSpace(state, { ...space, ...ws, history: space.history.slice(0, -1) }, { selection: null });
     }
     case 'askClear':
-      return state.confirmClear ? state : { ...state, confirmClear: true };
+      if (state.confirmClear && !state.pendingLoad) return state;
+      return { ...state, confirmClear: true, pendingLoad: null };
     case 'cancelClear':
-      return state.confirmClear ? { ...state, confirmClear: false } : state;
+      return state.confirmClear || state.pendingLoad ? { ...state, confirmClear: false, pendingLoad: null } : state;
+    case 'openExample': {
+      // 打开示例：切到自由搭建；电路是空的直接载入，否则先问一声（和清空同一个确认框）。
+      if (!action.circuit || typeof action.circuit !== 'object') return state;
+      const free = reduce(state, { type: 'setMode', mode: 'free' });
+      if (!free.free.circuit.parts.length) return reduce(free, { type: 'loadShared', circuit: action.circuit });
+      return { ...free, confirmClear: true, pendingLoad: action.circuit };
+    }
     case 'confirmClear': {
       if (!state.confirmClear) return state;
+      if (state.pendingLoad && state.mode === 'free') return reduce(state, { type: 'loadShared', circuit: state.pendingLoad });
       if (task) return restartTask(state, space, task);
       const base = createCircuit();
       const fresh = { ...base, rev: c.rev + 1, topoRev: c.topoRev + 1, nextId: Math.max(base.nextId, c.nextId) };
       const history = [...space.history, { circuit: c, idMap: null }].slice(-HISTORY_MAX);
-      return withSpace(state, { ...space, ...settle(fresh, createDamage(), createRelays(), undefined, createMech()), history }, { confirmClear: false, selection: null });
+      return withSpace(state, { ...space, ...settle(fresh, createDamage(), createRelays(), undefined, createMech()), history }, { confirmClear: false, pendingLoad: null, selection: null });
     }
     case 'loadShared': {
       // 打开分享链接：换掉自由搭建的电路，撤销栈清空；小任务那边不动。
       if (!action.circuit || typeof action.circuit !== 'object') return state;
       const old = state.free.circuit;
       const circuit = { ...action.circuit, rev: old.rev + 1, topoRev: old.topoRev + 1 };
-      return { ...state, mode: 'free', free: makeSpace(circuit), selection: null, confirmClear: false, ...CHIP_UI_OFF };
+      return { ...state, mode: 'free', free: makeSpace(circuit), selection: null, confirmClear: false, pendingLoad: null, ...CHIP_UI_OFF };
     }
     case 'submitAnswer': {
       if (space.passed) return state; // 过关后再答不改结果

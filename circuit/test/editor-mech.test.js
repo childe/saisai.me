@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createEditor, reduce, activeSpace } from '../lib/editor.js';
 import { mechPose } from '../lib/pose.js';
+import { tachometerPreset } from '../lib/tachometer.js';
 
 const play = (s, ...as) => as.reduce(reduce, s);
 const sp = s => activeSpace(s);
@@ -145,4 +146,58 @@ test('rotate is ignored for wheel and compass', () => {
   for (const id of [W, K]) assert.equal(play(s, { type: 'rotate', id }), s);
   const [s2, G] = placeMagnet(s, 50, 20);
   assert.equal(part(play(s2, { type: 'rotate', id: G }), G).rot, 1);
+});
+
+test('openExample loads directly into an empty free board and asks first otherwise', () => {
+  const ex = tachometerPreset();
+  let s = play(createEditor(), { type: 'openExample', circuit: ex });
+  assert.equal(s.mode, 'free');
+  assert.equal(s.free.circuit.parts.length, ex.parts.length);
+  assert.equal(s.free.history.length, 0);
+  assert.ok(!s.pendingLoad);
+  assert.equal(s.confirmClear, false);
+
+  s = play(createEditor(), { type: 'place', partType: 'lamp', x: 5, y: 5 });
+  const before = s.free.circuit;
+  s = play(s, { type: 'openExample', circuit: ex });
+  assert.equal(s.confirmClear, true);
+  assert.equal(s.pendingLoad, ex);
+  assert.equal(s.free.circuit, before);
+  s = play(s, { type: 'cancelClear' });
+  assert.ok(!s.pendingLoad);
+  assert.equal(s.free.circuit, before);
+  s = play(s, { type: 'openExample', circuit: ex }, { type: 'confirmClear' });
+  assert.equal(s.free.circuit.parts.length, ex.parts.length);
+  assert.equal(s.free.history.length, 0);
+  assert.equal(s.mode, 'free');
+  assert.ok(!s.pendingLoad);
+  assert.equal(s.confirmClear, false);
+
+  // 在小任务里打开：切到自由搭建
+  let t = play(createEditor(), { type: 'setMode', mode: 'task' }, { type: 'openExample', circuit: ex });
+  assert.equal(t.mode, 'free');
+  assert.equal(t.free.circuit.parts.length, ex.parts.length);
+});
+
+test('a pending example does not leak into a later clear or restart', () => {
+  const ex = tachometerPreset();
+  let s = play(createEditor(), { type: 'place', partType: 'lamp', x: 5, y: 5 }, { type: 'openExample', circuit: ex });
+  assert.equal(s.confirmClear, true);
+  s = play(s, { type: 'setMode', mode: 'task' });
+  assert.ok(!s.pendingLoad);
+  const taskBefore = s.task.circuit;
+  s = play(s, { type: 'askClear' }, { type: 'confirmClear' });
+  assert.ok(!s.pendingLoad);
+  assert.equal(s.free.circuit.parts.length, 1);
+  assert.notEqual(s.task.circuit, taskBefore);
+  s = play(s, { type: 'setMode', mode: 'free' }, { type: 'askClear' }, { type: 'confirmClear' });
+  assert.equal(s.free.circuit.parts.length, 0);
+
+  // askClear 盖掉还没确认的示例；loadShared 也清掉它
+  s = play(createEditor(), { type: 'place', partType: 'lamp', x: 5, y: 5 }, { type: 'openExample', circuit: ex });
+  s = play(s, { type: 'cancelClear' }, { type: 'askClear' });
+  assert.ok(!s.pendingLoad);
+  s = play(createEditor(), { type: 'place', partType: 'lamp', x: 5, y: 5 }, { type: 'openExample', circuit: ex },
+    { type: 'loadShared', circuit: { rev: 0, topoRev: 0, nextId: 1, parts: [], wires: [] } });
+  assert.ok(!s.pendingLoad);
 });

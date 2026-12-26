@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GRID, BOARD, rotatePoint, terminalPoint, hitTest, wireRoute, snap, touchAreas } from '../lib/geometry.js';
+import { createMech } from '../lib/mech.js';
+import { makeDef, chipPart, makeCircuit, chipsOf } from './chip-helpers.js';
 import { build } from './helpers.js';
 
 test('rotation is clockwise in screen coords', () => {
@@ -87,4 +89,37 @@ test('tall parts are selectable anywhere on their drawn body; dpdt lever sits be
   assert.deepEqual(hitTest(c, [19, 8]), { kind: 'lever', id: 'P' });
   // 普通元件不受影响。
   assert.equal(hitTest(build({ parts: { L: ['lamp'] }, wires: [] }), [3, 6]), null);
+});
+
+const wheelWithMagnet = (first = 'wheel') => {
+  const W = { id: 'p1', type: 'wheel', x: 20, y: 20, rot: 0, params: {} };
+  const G = { id: 'p2', type: 'magnet', x: 20, y: 20, rot: 0, params: { wheel: 'p1', r: 2, ang: 0 } };
+  return { rev: 1, topoRev: 1, nextId: 3, parts: first === 'wheel' ? [W, G] : [G, W], wires: [] };
+};
+
+test('hitTest finds a bound magnet at its actual pose, above the wheel', () => {
+  const c = wheelWithMagnet();
+  const mech = { angle: { p1: 90 }, reed: {} };
+  assert.deepEqual(hitTest(c, [20, 22], 1, null, mech), { kind: 'part', id: 'p2' });
+  assert.deepEqual(hitTest(c, [22, 20], 1, null, mech), { kind: 'part', id: 'p1' });
+  assert.deepEqual(hitTest(c, [22, 20]), { kind: 'part', id: 'p2' });
+  // 磁铁转了 90°：本地长边沿 y，(20.9, 22) 在磁铁宽度以外，落到转轮上
+  assert.deepEqual(hitTest(c, [20.9, 22], 1, null, mech), { kind: 'part', id: 'p1' });
+  assert.equal(hitTest(c, [23, 23], 1, null, mech), null);
+});
+
+test('a free magnet listed before a wheel still wins over the wheel', () => {
+  const W = { id: 'p1', type: 'wheel', x: 20, y: 20, rot: 0, params: {} };
+  const G = { id: 'p2', type: 'magnet', x: 21, y: 20, rot: 0, params: { wheel: '', r: 2, ang: 0 } };
+  const c = { rev: 1, topoRev: 1, nextId: 3, parts: [G, W], wires: [] };
+  assert.deepEqual(hitTest(c, [21, 20], 1, null, createMech()), { kind: 'part', id: 'p2' });
+  assert.deepEqual(hitTest(c, [19, 20], 1, null, createMech()), { kind: 'part', id: 'p1' });
+});
+
+test('module body is still hit when mech is passed', () => {
+  const def = makeDef({ id: 'kA', pins: [['p1', 'a', 'l'], ['p1', 'b', 'r']], parts: [['p1', 'resistor', 0, 0]] });
+  const c = makeCircuit({ parts: [], chips: chipsOf(def) });
+  c.parts.push(chipPart('p9', 'kA', 10, 10));
+  c.nextId = 10;
+  assert.deepEqual(hitTest(c, [10, 10], 1, null, createMech()), { kind: 'part', id: 'p9' });
 });
