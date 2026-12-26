@@ -11,11 +11,12 @@ export function formatReading(x, unit) {
   return `${s} ${unit}`;
 }
 
-// relays：工作区的继电器状态，只用来画铁片位置（vis.on）。
-export function partVisual(part, reading, damage, ok, relays) {
+// relays：工作区的继电器状态，只用来画铁片位置（vis.on）；mech：机械状态，干簧管接通时 vis.on。
+export function partVisual(part, reading, damage, ok, relays, mech) {
   const burnt = !!damage?.broken?.[part.id];
   const alarm = !!damage?.alarm?.[part.id];
-  const vis = { glow: 0, burnt, alarm, spin: 0, volume: 0, charge: 0, text: null, stale: !ok, on: !!relays?.on?.[part.id] };
+  const on = part.type === 'reed' ? !!mech?.reed?.[part.id] : !!relays?.on?.[part.id];
+  const vis = { glow: 0, burnt, alarm, spin: 0, volume: 0, charge: 0, text: null, stale: !ok, on };
   const isMeter = part.type === 'ammeter' || part.type === 'voltmeter';
   if (!ok || !reading) {
     if (isMeter) vis.text = '--';
