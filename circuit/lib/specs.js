@@ -74,6 +74,11 @@ const SPECS = {
     ['电阻', formatOhms(PHYS.BUZZER_R)],
     ['工作', `p 端接正极一侧、电流到 1mA 才响；到 30mA 最响`],
   ],
+  note: () => [
+    ['电阻', formatOhms(PHYS.BUZZER_R)],
+    ['工作', 'p 端接正极一侧、电流到 1mA 就一直响，断电就停；到 30mA 最响'],
+    ['可调', '音高：低音、中音、高音各 1–7'],
+  ],
   switch: () => [['电阻', `${closedR}，断开时不导电`], ['可调', '断开 / 闭合']],
   button: () => [['电阻', `按住时 ${formatOhms(PHYS.R_CLOSED)}，松开不导电`]],
   spdt: () => [['电阻', `c 和拨到的一端之间 ${formatOhms(PHYS.R_CLOSED)}，另一端不通`], ['可调', '拨到 a / b']],

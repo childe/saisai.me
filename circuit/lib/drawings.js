@@ -2,8 +2,11 @@
 import { PARTS, PHYS } from './parts.js';
 import { GRID, LEVER_RECT, rotatePoint } from './geometry.js';
 import { resistorBands } from './viewmodel.js';
+import { noteParts } from './notes.js';
 
 const INK = '#3a2e25';
+// 音符 1–7 的底色。
+const NOTE_COLORS = ['#f28b82', '#f9b572', '#f7dc6f', '#9ad29a', '#86c9e8', '#9fa8e8', '#cfa0dc'];
 const n = v => (Number.isFinite(v) ? Math.round(v * 10) / 10 : 0);
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -229,6 +232,20 @@ const DRAW = {
     return line(-80, 0, -14, 0) + line(80, 0, 14, 0) + line(-14, 0, -14, 10) + line(14, 0, 14, 10) +
       `<path d="M-22 10 A22 22 0 0 1 22 10 Z" fill="#fff" stroke="${INK}" stroke-width="3"/>` +
       `<text x="-36" y="-8" class="pol">+</text>` + waves;
+  },
+
+  // 音符：显示简谱数字，低音下面加点，高音上面加点。文字由 upright 转回正向，点在这里自己转，否则高低音会读反。
+  note(part, style, vis) {
+    const { digit, octave } = noteParts(part.params.note);
+    const dot = octave ? `<circle data-octave="${octave}" cx="0" cy="${octave * -17}" r="3" fill="${INK}" transform="rotate(${part.rot * -90})"/>` : '';
+    const face = `<text x="0" y="8" text-anchor="middle" class="sym">${digit}</text>${dot}`;
+    const waves = vis.volume > 0
+      ? `<path class="waves" d="M28 -26 q8 8 0 16 M36 -32 q12 14 0 28" fill="none" stroke="${INK}" stroke-width="2" opacity="${n(0.3 + vis.volume * 0.7)}"/>`
+      : '';
+    const fill = style === 'cartoon' ? NOTE_COLORS[digit - 1] : '#fff';
+    return line(-80, 0, -24, 0) + line(80, 0, 24, 0) +
+      `<rect x="-24" y="-25" width="48" height="50" rx="${style === 'cartoon' ? 12 : 3}" fill="${fill}" stroke="${INK}" stroke-width="3"/>` +
+      face + `<text x="-38" y="-8" class="pol">+</text>` + waves;
   },
 
   // 电容：简笔画两块平行极板，卡通画一个电解电容罐子；右上角竖条按 vis.charge 显示存了多少电。

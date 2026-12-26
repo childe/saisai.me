@@ -1,3 +1,5 @@
+import { NOTES, noteFreq } from './lib/notes.js';
+
 // 蜂鸣器：每种声音一路合成器（嘀嘀 / 摩托车 / 警笛 / 小鸟），各接一个增益节点，按音量开关。
 // 某种声音第一次响起时才建它那一路，不用的声音不占振荡器。
 // click：继电器翻转时的一声短促咔哒（约 20 ms）。
@@ -122,6 +124,23 @@ const VOICES = {
 
 export const SOUNDS = Object.freeze(Object.keys(VOICES));
 
+// 音符：键是「note:<音高>」，每个音高一路，可以同时响。三角波加一点高八度的正弦波。
+for (const note of NOTES) {
+  VOICES[`note:${note}`] = {
+    level: 0.2,
+    build(ctx, out) {
+      const freq = noteFreq(note);
+      osc(ctx, 'triangle', freq).connect(out);
+      const soft = ctx.createGain();
+      soft.gain.value = 0.3;
+      osc(ctx, 'sine', freq * 2).connect(soft);
+      soft.connect(out);
+      return () => {};
+    },
+  };
+}
+const ALL_VOICES = Object.keys(VOICES);
+
 export function createBuzzer() {
   const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
   if (!AC) return { unlock() {}, update() {}, click() {} };
@@ -159,7 +178,7 @@ export function createBuzzer() {
   function update(volumes, muted) {
     if (!ctx) return;
     try {
-      for (const sound of SOUNDS) {
+      for (const sound of ALL_VOICES) {
         const raw = Number(volumes?.[sound]?.volume);
         const v = muted || !Number.isFinite(raw) ? 0 : Math.max(0, Math.min(1, raw));
         const drive = Math.max(0, Math.min(1, Number(volumes?.[sound]?.drive) || 0));

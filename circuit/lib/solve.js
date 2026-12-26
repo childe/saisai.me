@@ -29,6 +29,7 @@ const CONDUCTANCES = {
   resistor: p => [['a', 'b', 1 / p.params.ohms]],
   motor: () => [['a', 'b', 1 / PHYS.MOTOR_R]],
   buzzer: () => [['p', 'n', 1 / PHYS.BUZZER_R]],
+  note: () => [['p', 'n', 1 / PHYS.BUZZER_R]],
   rheostat: p => [
     ['a', 'w', 1 / Math.max(p.params.pos * PHYS.RHEO_R, PHYS.R_CLOSED)],
     ['w', 'b', 1 / Math.max((1 - p.params.pos) * PHYS.RHEO_R, PHYS.R_CLOSED)],
