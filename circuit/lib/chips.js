@@ -183,9 +183,10 @@ export function remapState(st, idMap) {
 }
 
 // 编辑器用的 settle：有芯片时在展开后的电路上解，结果里的 circuit 换回编辑电路。
-export function settleCircuit(circuit, damage, relays, caps) {
-  if (!hasChip(circuit)) return settle(circuit, damage, relays, caps);
-  return { ...settle(expand(circuit), damage, relays, caps), circuit };
+// 机械元件不进芯片，展开后顶层 id 不变，机械状态直接按顶层 id 用。
+export function settleCircuit(circuit, damage, relays, caps, mech) {
+  if (!hasChip(circuit)) return settle(circuit, damage, relays, caps, mech);
+  return { ...settle(expand(circuit), damage, relays, caps, mech), circuit };
 }
 
 export function tickCircuit(ws, dt) {

@@ -19,7 +19,8 @@ const DISPLAY_INPUTS = [['i1', 1], ['i2', 2], ['i4', 4], ['i8', 8]];
 // 元件内部连通的端点分组：继电器线圈和触点、双刀双掷两组互不相连。
 const groupsOf = type => PARTS[type].groups ?? [PARTS[type].terms];
 
-// 每类元件贡献的电导：返回 [[term0, term1, g], ...]。断开、未选、损坏的不出现。on：吸合的继电器 id。
+// 每类元件贡献的电导：返回 [[term0, term1, g], ...]。断开、未选、损坏的不出现。
+// on：吸合的继电器 id 和接通的干簧管 id（两者 id 不会冲突，合成一个集合传进来）。
 const CONDUCTANCES = {
   battery: p => [['p', 'n', 1 / (p.params.cells * PHYS.R_CELL)]],
   lamp: () => [['a', 'b', 1 / PHYS.LAMP_R]],
@@ -46,6 +47,7 @@ const CONDUCTANCES = {
     ['c2', `${p.params.to}2`, 1 / PHYS.R_CLOSED],
   ],
   display: () => DISPLAY_INPUTS.map(([t]) => [t, 'g', 1 / PHYS.DISPLAY_R]),
+  reed: (p, on) => (on.has(p.id) ? [['a', 'b', 1 / PHYS.R_CLOSED]] : []),
 };
 
 function conductancesOf(part, broken, on) {
@@ -59,8 +61,8 @@ function emfOf(part, broken) {
   return part.params.cells * PHYS.V_CELL;
 }
 
-function failed(circuit, bk, rk) {
-  return { ok: false, rev: circuit.rev, topoRev: circuit.topoRev, brokenKey: bk, relayKey: rk, nodes: {}, parts: {}, wires: {} };
+function failed(circuit, bk, rk, sk) {
+  return { ok: false, rev: circuit.rev, topoRev: circuit.topoRev, brokenKey: bk, relayKey: rk, reedKey: sk, nodes: {}, parts: {}, wires: {} };
 }
 
 // 画在同一格点上的端点看起来接在一起，也就当作接在一起：补一根看不见的导线。
@@ -201,6 +203,7 @@ function solveWithLeds(nodeKeys, parts, wires, broken, on, ref, maxIter, cap, li
 }
 
 function readPart(p, V, broken, on, cap) {
+  if (PARTS[p.type].terms.length === 0) return { v: 0, i: 0, p: 0 }; // 磁铁、指南针、转轮不接电路
   const v = t => V[key(p.id, t)] ?? 0;
   const gs = conductancesOf(p, broken, on);
   const gOf = (a, b) => gs.find(([x, y]) => x === a && y === b)?.[2] ?? 0;
@@ -264,14 +267,17 @@ export function connectivity(circuit) {
   return find;
 }
 
-// opts.on：吸合的继电器 id 集合；opts.maxIter：LED 迭代上限；
+// opts.on：吸合的继电器 id 集合；opts.reeds：接通的干簧管 id 集合；opts.maxIter：LED 迭代上限；
 // opts.caps：电容 id → 上一步电压；opts.h：电容步长（秒），默认 CAP_H 表示「这一瞬间」。
 // opts.linear：线性方程组求解函数，测试里用来对照稠密解。
 export function solve(circuit, broken = new Set(), opts = {}) {
   const bk = brokenKeyOf(broken);
-  const on = opts.on ?? new Set();
+  const relayOn = opts.on ?? new Set();
+  const reeds = opts.reeds ?? new Set();
+  const on = reeds.size ? new Set([...relayOn, ...reeds]) : relayOn;
   const cap = { caps: opts.caps ?? {}, h: opts.h ?? PHYS.CAP_H };
-  const rk = relayKeyOf(on);
+  const rk = relayKeyOf(relayOn);
+  const sk = relayKeyOf(reeds);
   const linear = opts.linear ?? solveSparseSpd;
   const { allWires, groups, find } = split(circuit);
   // 元件挂到它每一组端点所在的分量下；继电器可能同时挂在两个分量。
@@ -302,9 +308,9 @@ export function solve(circuit, broken = new Set(), opts = {}) {
     if (!bat && !charged) { for (const k of g) nodes[k] = 0; continue; }
     const ref = bat ? key(bat.id, 'n') : key(charged.id, 'b');
     const V = solveWithLeds(g, ps, wiresByRoot.get(root) ?? [], broken, on, ref, opts.maxIter ?? 100, cap, linear);
-    if (!V) return failed(circuit, bk, rk);
+    if (!V) return failed(circuit, bk, rk, sk);
     for (const k of g) {
-      if (!Number.isFinite(V[k])) return failed(circuit, bk, rk);
+      if (!Number.isFinite(V[k])) return failed(circuit, bk, rk, sk);
       nodes[k] = V[k];
     }
   }
@@ -316,6 +322,6 @@ export function solve(circuit, broken = new Set(), opts = {}) {
     const va = nodes[key(w.a.part, w.a.term)] ?? 0, vb = nodes[key(w.b.part, w.b.term)] ?? 0;
     wires[w.id] = { i: (va - vb) / wireR(w) };
   }
-  for (const r of Object.values(parts)) if (![r.v, r.i, r.p].every(Number.isFinite)) return failed(circuit, bk, rk);
-  return { ok: true, rev: circuit.rev, topoRev: circuit.topoRev, brokenKey: bk, relayKey: rk, nodes, parts, wires };
+  for (const r of Object.values(parts)) if (![r.v, r.i, r.p].every(Number.isFinite)) return failed(circuit, bk, rk, sk);
+  return { ok: true, rev: circuit.rev, topoRev: circuit.topoRev, brokenKey: bk, relayKey: rk, reedKey: sk, nodes, parts, wires };
 }
