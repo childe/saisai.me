@@ -1,5 +1,5 @@
 // 元件说明：选中元件时面板里的规格（内阻、工作条件、损坏条件、可调参数）和实时电压电流。
-import { PHYS } from './parts.js';
+import { PHYS, PARTS } from './parts.js';
 
 const trim = x => String(Number(x.toPrecision(3)));
 
@@ -98,15 +98,28 @@ const SPECS = {
     ['工作', `两端到 ${PHYS.CAP_FULL_V}V 电量条显示满；容量越大，充满越慢`],
     ['可调', `容量 0.1F / 0.5F / 1F，现在 ${p.params.farads}F`],
   ],
+  magnet: () => [
+    ['工作', `靠近干簧管 ${PHYS.REED_ON_D} 格以内能让它接通；能让指南针偏转；拖到转轮上会粘住`],
+  ],
+  reed: () => [
+    ['电阻', `${closedR}，断开时不导电`],
+    ['工作', `有磁铁在 ${PHYS.REED_ON_D} 格以内时接通，磁铁离开 ${PHYS.REED_OFF_D} 格以上断开`],
+  ],
+  compass: () => [
+    ['工作', '平时指向上方（北）；把导线竖着放在它旁边，电流越大偏得越多，电流反向就反着偏；横着放的导线让它偏不起来；磁铁也能让它转'],
+  ],
+  wheel: () => [
+    ['工作', `放在风扇 ${PHYS.WHEEL_DRIVE_D} 格以内会被带动；风扇 ${trim(PHYS.WHEEL_V_PER_REV * PHYS.WHEEL_MAX_REV)}V 以上（4 节电池直接接风扇）每秒 ${trim(PHYS.WHEEL_MAX_REV)} 圈，电压越低越慢；可以粘磁铁；干簧管放在轮边约 3 格处，就能数圈`],
+  ],
 };
 
 export function specRows(part) {
   return SPECS[part.type]?.(part) ?? [];
 }
 
-// 标题后面的实时读数「电压 电流 功率」；数字显示器、连接点没有。继电器读的是线圈。
+// 标题后面的实时读数「电压 电流 功率」；数字显示器、连接点、没有端点的元件没有。继电器读的是线圈。
 export function readingText(part, reading, ok) {
-  if (part.type === 'display' || part.type === 'node') return null;
+  if (part.type === 'display' || part.type === 'node' || PARTS[part.type]?.terms.length === 0) return null;
   if (!ok || !reading) return '--';
   return `${formatVoltage(reading.v)} ${formatCurrent(reading.i)} ${formatPower(reading.p)}`;
 }

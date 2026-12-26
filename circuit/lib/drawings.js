@@ -384,6 +384,12 @@ const DRAW = {
     return leads + `<rect x="-44" y="-92" width="88" height="150" fill="#fff" stroke="${INK}" stroke-width="3"/>` +
       digit(INK, 'rgba(58,46,37,0.1)') + marks;
   },
+
+  // 占位画法（Task 8 替换）。
+  magnet: () => `<rect x="-40" y="-16" width="80" height="32" fill="#e5533d" stroke="${INK}" stroke-width="3"/>`,
+  reed: () => line(-80, 0, -40, 0) + line(80, 0, 40, 0) + `<rect x="-40" y="-12" width="80" height="24" fill="#eef" stroke="${INK}" stroke-width="3"/>`,
+  compass: () => `<rect x="-40" y="-40" width="80" height="80" fill="#fff" stroke="${INK}" stroke-width="3"/>`,
+  wheel: () => `<rect x="-88" y="-88" width="176" height="176" fill="#d9c7a7" stroke="${INK}" stroke-width="3"/>`,
 };
 
 function meter(letter, style, vis) {
