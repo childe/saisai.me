@@ -3,7 +3,7 @@ import { createEditor, reduce, activeSpace } from './lib/editor.js';
 import {
   hitTest, terminalPoint, snap, GRID, wirePoints, nearestOnRoute, startTrace, stepTrace, tracePath, dragSegment,
 } from './lib/geometry.js';
-import { render, miniArt, miniBox, buzzerVolumes, stepNeedles } from './view.js';
+import { render, miniArt, miniBox, buzzerVolumes } from './view.js';
 import { mechPose, boundWheel } from './lib/pose.js';
 import { tachometerPreset } from './lib/tachometer.js';
 import { createBuzzer } from './sound.js';
@@ -657,7 +657,6 @@ function frame(t) {
   const dt = lastT === null ? 0 : Math.min(0.1, Math.max(0, (t - lastT) / 1000));
   lastT = t;
   if (dt > 0) dispatch({ type: 'tick', dt });
-  if (stepNeedles(state, dt)) render(dom, state, true);
   buzzer.update(buzzerVolumes(state), state.muted);
   const flips = activeSpace(state).relays?.flips ?? 0;
   if (state.mode === lastMode && flips > lastFlips) buzzer.click(state.muted);

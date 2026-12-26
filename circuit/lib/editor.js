@@ -175,7 +175,7 @@ export function reduce(state, action) {
     case 'rotate': {
       if (lockedPart(task, c, action.id)) return state;
       const t = findPart(c, action.id)?.type;
-      if (t === 'wheel' || t === 'compass') return state;
+      if (t === 'wheel') return state;
       return commit(state, rotatePart(c, action.id));
     }
     case 'connect': {

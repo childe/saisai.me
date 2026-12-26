@@ -203,7 +203,7 @@ function solveWithLeds(nodeKeys, parts, wires, broken, on, ref, maxIter, cap, li
 }
 
 function readPart(p, V, broken, on, cap) {
-  if (PARTS[p.type].terms.length === 0) return { v: 0, i: 0, p: 0 }; // 磁铁、指南针、转轮不接电路
+  if (PARTS[p.type].terms.length === 0) return { v: 0, i: 0, p: 0 }; // 磁铁、转轮不接电路
   const v = t => V[key(p.id, t)] ?? 0;
   const gs = conductancesOf(p, broken, on);
   const gOf = (a, b) => gs.find(([x, y]) => x === a && y === b)?.[2] ?? 0;

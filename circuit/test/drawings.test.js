@@ -37,8 +37,6 @@ test('state shows up in drawing', () => {
   assert.equal((two.match(/class="ghost"/g) || []).length, 2);
   for (const s of ['cartoon', 'symbol']) {
     assert.notEqual(drawPart(mk('reed'), s, vis({ on: true })), drawPart(mk('reed'), s, vis()), s);
-    assert.notEqual(drawPart(mk('compass'), s, vis({ needle: 40 })), drawPart(mk('compass'), s, vis({ needle: 0 })), s);
-    assert.match(drawPart(mk('compass'), s, vis({ needle: 40 })), /class="needle"[^>]*rotate\(40\)/, s);
     assert.match(drawPart(mk('magnet'), s, vis()), />N</, s);
     assert.match(drawPart(mk('magnet'), s, vis()), />S</, s);
     assert.match(drawPart(mk('wheel'), s, vis()), /<circle[^>]*r="88"/, s);

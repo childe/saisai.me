@@ -419,25 +419,6 @@ const DRAW = {
       line(-24, 0, 22, tip);
   },
 
-  // 指南针：圆盘、刻着 N，指针（红色一头是 N）放在 class="needle" 的组里按 vis.needle 旋转（0 朝上）。
-  compass(part, style, vis) {
-    const deg = n(vis.needle ?? 0);
-    if (style === 'cartoon') {
-      return `<circle cx="0" cy="0" r="38" fill="#c9a24a" stroke="${INK}" stroke-width="3"/>` +
-        `<circle cx="0" cy="0" r="31" fill="#fffdf6" stroke="${INK}" stroke-width="1.5"/>` +
-        [0, 90, 180, 270].map(a => `<line x1="0" y1="-31" x2="0" y2="-25" stroke="${INK}" stroke-width="2" transform="rotate(${a})"/>`).join('') +
-        `<text x="0" y="-13" text-anchor="middle" class="label" style="font-size:11px">N</text>` +
-        `<g class="needle" transform="rotate(${deg})"><path d="M0 -27 L6 0 L-6 0 Z" fill="#e5533d" stroke="${INK}" stroke-width="1.5"/>` +
-        `<path d="M0 27 L6 0 L-6 0 Z" fill="#9aa0a8" stroke="${INK}" stroke-width="1.5"/></g>` +
-        `<circle cx="0" cy="0" r="3.5" fill="${INK}"/>`;
-    }
-    return `<circle cx="0" cy="0" r="36" fill="#fff" stroke="${INK}" stroke-width="3"/>` +
-      `<text x="0" y="-16" text-anchor="middle" class="label" style="font-size:11px">N</text>` +
-      `<g class="needle" transform="rotate(${deg})"><path d="M0 -28 L5 0 L-5 0 Z" fill="#d62d20"/>` +
-      `<path d="M0 28 L5 0 L-5 0 Z" fill="none" stroke="${INK}" stroke-width="2"/></g>` +
-      `<circle cx="0" cy="0" r="3" fill="${INK}"/>`;
-  },
-
   // 转轮：半径 2.2 格的圆盘带辐条；整体旋转由视图的 transform 给。
   wheel(part, style) {
     const spokes = a => [0, 60, 120].map(d => `<line x1="-${a}" y1="0" x2="${a}" y2="0" stroke="${INK}" stroke-width="${style === 'cartoon' ? 6 : 3}" stroke-linecap="round" transform="rotate(${d})"/>`).join('');

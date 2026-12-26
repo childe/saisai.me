@@ -7,7 +7,6 @@ import { specRows, readingText, wireReadingText, formatOhms } from './lib/specs.
 import { drawPart, drawBelt } from './lib/drawings.js';
 import { mechPose } from './lib/pose.js';
 import { driverOf } from './lib/mech.js';
-import { compassTarget, smoothAngle } from './lib/compass.js';
 import { TASKS, remainingPalette } from './lib/tasks.js';
 import { taskbarHtml, taskbarCacheKey } from './lib/taskbar.js';
 import { drawChip, chipMiniArt, chipViewSvg } from './lib/chip-art.js';
@@ -38,35 +37,6 @@ const blankVisual = () => ({ glow: 0, burnt: false, alarm: false, spin: 0, volum
 
 // 比一般元件高的元件：选中框和元件栏小图的上下边。
 const SEL_Y = { relay: [-66, 72], dpdt: [-100, 104], display: [-100, 92], wheel: [-96, 96] };
-
-// 指南针指针的平滑角度（视图状态，不进编辑器 state）：键是「模式:元件 id」。
-const needles = new Map();
-const needleKey = (state, id) => `${state.mode}:${id}`;
-
-// 每帧把指南针指针往目标角推一点，离目标不到 0.05° 时直接停在目标上；有指针角度变了返回 true。新出现的指南针直接指向目标。
-// 每帧都保存平滑结果：单帧变化再小也要累积，不然小电流下指针永远不动、断电后也回不了正。
-export function stepNeedles(state, dt) {
-  const space = activeSpace(state);
-  const { circuit, result, mech } = space;
-  const keep = new Set();
-  let moved = false;
-  for (const p of circuit.parts) {
-    if (p.type !== 'compass') continue;
-    const k = needleKey(state, p.id);
-    keep.add(k);
-    const target = compassTarget(circuit, result, mech, p);
-    if (!needles.has(k)) { needles.set(k, target); moved = true; continue; }
-    const cur = needles.get(k);
-    if (cur === target) continue;
-    let next = smoothAngle(cur, target, dt);
-    if (Math.abs(((target - next + 540) % 360) - 180) < 0.05) next = target;
-    if (next !== cur) { needles.set(k, next); moved = true; }
-  }
-  for (const k of [...needles.keys()]) if (!keep.has(k)) needles.delete(k);
-  return moved;
-}
-
-const needleOf = (state, space, p) => needles.get(needleKey(state, p.id)) ?? compassTarget(space.circuit, space.result, space.mech, p);
 
 // 元件小图的 viewBox（SVG 单位，原点是元件中心）：[x, y, w, h]。
 export function miniBox(type) {
@@ -157,10 +127,9 @@ export function wireItems(state, space, extra = () => '') {
   return items;
 }
 
-// 机械元件的选中框：转轮、指南针是圆，磁铁是贴身的矩形。
+// 机械元件的选中框：转轮是圆，磁铁是贴身的矩形。
 const MECH_SEL = {
   wheel: '<circle class="sel" cx="0" cy="0" r="96"/>',
-  compass: '<circle class="sel" cx="0" cy="0" r="48"/>',
   magnet: '<rect class="sel" x="-44" y="-24" width="88" height="48" rx="12"/>',
 };
 
@@ -180,7 +149,6 @@ export function partItems(state, space) {
     const vis = partVisual(p, result.ok ? result.parts[p.id] : undefined, damage, result.ok, relays, mech);
     const selected = sel?.kind === 'part' && sel.id === p.id;
     if (PARTS[p.type]?.mech) {
-      if (p.type === 'compass') vis.needle = needleOf(state, space, p);
       const pose = mechPose(circuit, mech, p);
       const r1 = v => Math.round(v * 100) / 100;
       return {
@@ -346,8 +314,8 @@ export function partPanelHtml(state, space, p) {
   if (burnt) extra.push('<button class="btn on" data-action="repair">换新</button>');
   if (p.type === 'wheel' && free) extra.push('<button class="btn" data-action="tachometer">打开转速表示例</button>');
   if (extra.length) body += `<div class="row">${extra.join('')}</div>`;
-  // 转轮、指南针转了也一样，不给旋转按钮。
-  const rotatable = p.type !== 'wheel' && p.type !== 'compass';
+  // 转轮转了也一样，不给旋转按钮。
+  const rotatable = p.type !== 'wheel';
   if (!lockedItem) body += `<div class="row">${rotatable ? '<button class="btn" data-action="rotate">旋转 90°</button>' : ''}<button class="btn danger" data-action="deletePart">删除</button></div>`;
   return body;
 }
@@ -452,9 +420,8 @@ function renderTaskbar(dom, state) {
   }
 }
 
-// force：state 没变也重画（指南针指针在动）。
-export function render(dom, state, force = false) {
-  if (state === last && !force) return;
+export function render(dom, state) {
+  if (state === last) return;
   last = state;
   const space = activeSpace(state);
   renderToolbar(dom, state, space);

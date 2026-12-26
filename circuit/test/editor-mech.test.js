@@ -139,11 +139,9 @@ test('unrelated undo keeps the wheel angle', () => {
   assert.equal(sp(s).mech.angle[W], 123);
 });
 
-test('rotate is ignored for wheel and compass', () => {
-  let [s, W] = placeWheel(createEditor(), 20, 20);
-  s = play(s, { type: 'place', partType: 'compass', x: 40, y: 20 });
-  const K = lastId(s);
-  for (const id of [W, K]) assert.equal(play(s, { type: 'rotate', id }), s);
+test('rotate is ignored for wheel', () => {
+  const [s, W] = placeWheel(createEditor(), 20, 20);
+  assert.equal(play(s, { type: 'rotate', id: W }), s);
   const [s2, G] = placeMagnet(s, 50, 20);
   assert.equal(part(play(s2, { type: 'rotate', id: G }), G).rot, 1);
 });

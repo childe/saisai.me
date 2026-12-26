@@ -23,7 +23,7 @@ export function checkLayout(c) {
     assert.ok(!seen.has(k), `${p.id}.${term} 和 ${seen.get(k)} 重合`);
     seen.set(k, `${p.id}.${term}`);
   }
-  // 没有端点的元件（磁铁、转轮、指南针）不接线，允许压在别的东西上，跳过本体重叠检查。
+  // 没有端点的元件（磁铁、转轮）不接线，允许压在别的东西上，跳过本体重叠检查。
   const solid = c.parts.filter(p => PARTS[p.type].terms.length);
   for (const p of solid) for (const q of solid) if (q !== p) assert.ok(!overlap(bodyOf(p), bodyOf(q)), `${p.id} 和 ${q.id} 重叠`);
   const onSeg = (p, a, b) => Math.min(a[0], b[0]) <= p[0] && p[0] <= Math.max(a[0], b[0])

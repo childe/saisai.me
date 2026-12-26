@@ -63,13 +63,13 @@ test('wireReadingText', () => {
 
 test('mechanical parts have specs and only reed has a live reading', () => {
   const m = row('magnet', '工作');
-  for (const k of ['1.5 格', '指南针', '转轮']) assert.ok(m.includes(k), k);
+  for (const k of ['1.5 格', '转轮']) assert.ok(m.includes(k), k);
+  assert.ok(!m.includes('指南针'));
   assert.ok(row('reed', '工作').includes('1.5'));
   assert.ok(row('reed', '工作').includes('2 格'));
   assert.ok(row('reed', '电阻').includes('接通时'));
-  assert.ok(row('compass', '工作').includes('竖着'));
   assert.ok(row('wheel', '工作').includes('3 格'));
   assert.ok(row('wheel', '工作').includes('每秒 1 圈'));
-  for (const t of ['magnet', 'compass', 'wheel']) assert.equal(readingText(part(t), { v: 0, i: 0, p: 0 }, true), null, t);
+  for (const t of ['magnet', 'wheel']) assert.equal(readingText(part(t), { v: 0, i: 0, p: 0 }, true), null, t);
   assert.notEqual(readingText(part('reed'), { v: 0, i: 0, p: 0 }, true), null);
 });

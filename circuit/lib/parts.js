@@ -49,7 +49,7 @@ export const PART_TYPES = Object.freeze([
   'lamp', 'led', 'motor', 'buzzer', 'display',
   'resistor', 'rheostat', 'capacitor', 'fuse',
   'ammeter', 'voltmeter',
-  'magnet', 'reed', 'compass', 'wheel',
+  'magnet', 'reed', 'wheel',
 ]);
 
 const two = (t0, t1) => ({ terms: [t0, t1], termPos: { [t0]: [-2, 0], [t1]: [2, 0] } });
@@ -111,10 +111,6 @@ export const PARTS = Object.freeze({
     lever: false, mech: true, body: { x0: -1, x1: 1, y0: -0.4, y1: 0.4 },
   },
   reed: { label: '干簧管', ...two('a', 'b'), params: {}, lever: false },
-  compass: {
-    label: '指南针', terms: [], termPos: {}, groups: [], params: {}, lever: false, mech: true,
-    body: { x0: -1, x1: 1, y0: -1, y1: 1 },
-  },
   wheel: {
     label: '转轮', terms: [], termPos: {}, groups: [], params: {}, lever: false, mech: true,
     body: { x0: -2.2, x1: 2.2, y0: -2.2, y1: 2.2 },
