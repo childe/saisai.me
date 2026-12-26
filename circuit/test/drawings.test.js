@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drawPart } from '../lib/drawings.js';
+import { drawPart, drawBelt } from '../lib/drawings.js';
 import { PART_TYPES, PARTS, defaultParams } from '../lib/parts.js';
 
 const vis = (o = {}) => ({ glow: 0, burnt: false, alarm: false, spin: 0, volume: 0, text: null, stale: false, ...o });
@@ -35,6 +35,15 @@ test('state shows up in drawing', () => {
   assert.match(two, />1<\/text>/);
   assert.match(two, />3<\/text>/);
   assert.equal((two.match(/class="ghost"/g) || []).length, 2);
+  for (const s of ['cartoon', 'symbol']) {
+    assert.notEqual(drawPart(mk('reed'), s, vis({ on: true })), drawPart(mk('reed'), s, vis()), s);
+    assert.match(drawPart(mk('magnet'), s, vis()), />N</, s);
+    assert.match(drawPart(mk('magnet'), s, vis()), />S</, s);
+    assert.match(drawPart(mk('wheel'), s, vis()), /<circle[^>]*r="88"/, s);
+    assert.doesNotMatch(drawBelt([0, 0], [3, 4], s), /NaN|undefined/, s);
+    assert.doesNotMatch(drawBelt([2, 2], [2, 2], s), /NaN|undefined/, s);
+    assert.match(drawBelt([0, 0], [3, 4], s), /class="belt"/, s);
+  }
 });
 
 test('text stays upright when the part is rotated', () => {

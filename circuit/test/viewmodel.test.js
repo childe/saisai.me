@@ -100,3 +100,11 @@ test('buzzer drive keeps rising from 1 to 4 cells while volume is capped', async
   });
   for (let k = 1; k < drives.length; k++) assert.ok(drives[k] > drives[k - 1] + 0.15, `drives ${drives}`);
 });
+
+test('reed visual follows mech.reed', () => {
+  const reed = { id: 'R', type: 'reed', params: {} };
+  assert.equal(partVisual(reed, { v: 0, i: 0, p: 0 }, createDamage(), true, null, { angle: {}, reed: { R: true } }).on, true);
+  assert.equal(partVisual(reed, { v: 0, i: 0, p: 0 }, createDamage(), true, null, { angle: {}, reed: {} }).on, false);
+  assert.equal(partVisual(reed, undefined, createDamage(), false, null, { angle: {}, reed: { R: true } }).on, true);
+  assert.equal(partVisual(reed, { v: 0, i: 0, p: 0 }, createDamage(), true).on, false);
+});

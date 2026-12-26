@@ -4,6 +4,8 @@ import {
   hitTest, terminalPoint, snap, GRID, wirePoints, nearestOnRoute, startTrace, stepTrace, tracePath, dragSegment,
 } from './lib/geometry.js';
 import { render, miniArt, miniBox, buzzerVolumes } from './view.js';
+import { mechPose, boundWheel } from './lib/pose.js';
+import { tachometerPreset } from './lib/tachometer.js';
 import { createBuzzer } from './sound.js';
 import { taskListHtml, parseAnswer } from './lib/taskbar.js';
 import { encodeCircuit, decodeCircuit, shareUrl, codeFromHash, copyLink, canShare, shortLink, SHORTLINK_MAX } from './lib/share.js';
@@ -131,6 +133,7 @@ function toGrid(e) {
 }
 const scale = () => board.getScreenCTM()?.a || 1;
 const circuit = () => activeSpace(state).circuit;
+const mech = () => activeSpace(state).mech;
 
 // ---------- 画布 ----------
 // 手势在按下时锁定命中类型（gesture.hit.kind），移动中不改判。
@@ -180,7 +183,7 @@ const sameEnd = (a, b) => a.part !== undefined && a.part === b.part && a.term ==
 
 // 拉线的落点：别的端点、另一根导线上的点，或者只是手指位置（end 为 null）。
 function dropTarget(g, from) {
-  const target = hitTest(circuit(), g, scale());
+  const target = hitTest(circuit(), g, scale(), null, mech());
   if (target?.kind === 'terminal' && !sameEnd(from, target)) {
     const pt = terminalPoint(partById(target.part), target.term, circuit().chips);
     return {
@@ -238,16 +241,19 @@ board.addEventListener('pointerdown', e => {
   }
   const c = circuit();
   const selWire = state.selection?.kind === 'wire' ? state.selection.id : null;
-  const hit = hitTest(c, g, scale(), selWire);
+  const hit = hitTest(c, g, scale(), selWire, mech());
   gesture = { id: e.pointerId, hit, selWire, sx: e.clientX, sy: e.clientY, px: e.clientX, py: e.clientY, moved: false, dragging: false };
   if (hit?.kind === 'lever' && c.parts.find(x => x.id === hit.id)?.type === 'button') {
     // 按钮：按下就接通，松手时在 endGesture 里松开。
     gesture.pressed = hit.id;
     dispatch({ type: 'press', id: hit.id });
   } else if (hit?.kind === 'part') {
+    // 拖动偏移按实际姿态算：粘在转轮上的磁铁存的 x, y 是轮心，不是它画出来的位置。
     const p = c.parts.find(x => x.id === hit.id);
-    gesture.offset = [p.x - g[0], p.y - g[1]];
-    gesture.last = [p.x, p.y];
+    const pose = mechPose(c, mech(), p);
+    gesture.offset = [pose.x - g[0], pose.y - g[1]];
+    // 粘住的磁铁：第一次移动一定要派发 move（把它解绑），哪怕落在同一个格点上。
+    gesture.last = boundWheel(c, p) ? null : [p.x, p.y];
   } else if (hit?.kind === 'terminal') {
     gesture.from = { part: hit.part, term: hit.term };
     gesture.trace = startTrace(terminalPoint(c.parts.find(x => x.id === hit.part), hit.term, c.chips));
@@ -327,7 +333,7 @@ board.addEventListener('pointermove', e => {
     }
   } else if (hit?.kind === 'part' && gesture.moved) {
     const [x, y] = snap([g[0] + gesture.offset[0], g[1] + gesture.offset[1]]);
-    if (x !== gesture.last[0] || y !== gesture.last[1]) {
+    if (!gesture.last || x !== gesture.last[0] || y !== gesture.last[1]) {
       dispatch({ type: 'move', id: hit.id, x, y, coalesce: gesture.dragging });
       gesture.dragging = true;
       gesture.last = [x, y];
@@ -377,6 +383,8 @@ function endGesture(e, cancelled) {
       break;
     case 'part':
       if (!moved) dispatch({ type: 'select', target: { kind: 'part', id: hit.id } });
+      // 拖完磁铁松手：落在转轮边上就粘上，和这次拖动合成一条撤销记录。
+      else if (gs.dragging && partById(hit.id)?.type === 'magnet') dispatch({ type: 'drop', id: hit.id, coalesce: true });
       break;
     case 'wire':
       if (moved) finishWire(gs, g);
@@ -478,6 +486,11 @@ dom.panel.addEventListener('click', e => {
     }
     case 'unpack': dispatch({ type: 'unpack', id }); break;
     case 'collect': dispatch({ type: 'collectChip', id }); break;
+    case 'tachometer':
+      dispatch({ type: 'openExample', circuit: tachometerPreset() });
+      // 直接载入了（没有弹确认框）才对准示例；要确认的在点「打开」之后对准。
+      if (!state.pendingLoad) fitContent();
+      break;
     default:
   }
 });
@@ -538,7 +551,10 @@ dom.chipView.addEventListener('click', e => {
 
 dom.confirm.addEventListener('click', e => {
   const b = e.target.closest('[data-confirm]');
-  if (b) dispatch({ type: b.dataset.confirm === 'yes' ? 'confirmClear' : 'cancelClear' });
+  if (!b) return;
+  const loading = b.dataset.confirm === 'yes' && !!state.pendingLoad && state.mode === 'free';
+  dispatch({ type: b.dataset.confirm === 'yes' ? 'confirmClear' : 'cancelClear' });
+  if (loading) fitContent();
 });
 
 // ---------- 分享 ----------

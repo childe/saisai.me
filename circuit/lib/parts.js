@@ -30,15 +30,26 @@ export const PHYS = Object.freeze({
   CAP_H: 1e-3,
   CAP_REST_A: 1e-6,
   CAP_FULL_V: 3,
+  // 机械层：距离单位是格（元件中心之间的欧氏距离）。
+  REED_ON_D: 1.5,
+  REED_OFF_D: 2,
+  WHEEL_DRIVE_D: 3,
+  MAGNET_STICK_D: 2,
+  WHEEL_V_PER_REV: 5,
+  WHEEL_MAX_REV: 1,
+  WHEEL_STEP_DEG: 10,
+  // 风扇端电压低于它按 0 算：吸收 GMIN 残余（100 节电池断路约 1.5e-6V）和电容静止时的残余（CAP_REST_A × MOTOR_R = 5e-6V）。
+  WHEEL_V_EPS: 1e-4,
 });
 
-// 元件栏按这个顺序排，同类放一起：电源｜开关｜用电器｜电阻和保护｜电表。
+// 元件栏按这个顺序排，同类放一起：电源｜开关｜用电器｜电阻和保护｜电表｜磁和机械。
 export const PART_TYPES = Object.freeze([
   'battery',
   'switch', 'button', 'spdt', 'dpdt', 'relay',
   'lamp', 'led', 'motor', 'buzzer', 'display',
   'resistor', 'rheostat', 'capacitor', 'fuse',
   'ammeter', 'voltmeter',
+  'magnet', 'reed', 'wheel',
 ]);
 
 const two = (t0, t1) => ({ terms: [t0, t1], termPos: { [t0]: [-2, 0], [t1]: [2, 0] } });
@@ -88,6 +99,22 @@ export const PARTS = Object.freeze({
     body: { x0: -1.1, x1: 1.1, y0: -2.3, y1: 1.45 },
   },
   capacitor: { label: '电容', ...two('a', 'b'), params: { farads: { default: 0.5, options: [0.1, 0.5, 1] } }, lever: false },
+  // 磁和机械：mech 元件没有端点、不参与求解，靠画布上的距离起作用。
+  // 磁铁粘在转轮上时：wheel 是转轮 id，r 是绑定半径，ang 是相对转轮的角度（度）；自由磁铁 wheel 为空。
+  magnet: {
+    label: '磁铁', terms: [], termPos: {}, groups: [],
+    params: {
+      wheel: { default: '', pattern: /^(p\d+)?$/ },
+      r: { default: 2, options: [1, 2] },
+      ang: { default: 0, min: 0, max: 359, int: true },
+    },
+    lever: false, mech: true, body: { x0: -1, x1: 1, y0: -0.4, y1: 0.4 },
+  },
+  reed: { label: '干簧管', ...two('a', 'b'), params: {}, lever: false },
+  wheel: {
+    label: '转轮', terms: [], termPos: {}, groups: [], params: {}, lever: false, mech: true,
+    body: { x0: -2.2, x1: 2.2, y0: -2.2, y1: 2.2 },
+  },
   // 连接点：只有一个端点、没有本体，不出现在元件栏里。
   node: { label: '连接点', terms: ['o'], termPos: { o: [0, 0] }, params: {}, lever: false },
 });
@@ -108,6 +135,7 @@ export function defaultParams(type) {
 export function isValidParam(type, key, value) {
   const def = PARTS[type]?.params?.[key];
   if (!def) return false;
+  if (def.pattern) return typeof value === 'string' && def.pattern.test(value);
   if (def.options) return def.options.includes(value);
   return typeof value === 'number' && Number.isFinite(value) && value >= def.min && value <= def.max &&
     (!def.int || Number.isInteger(value));

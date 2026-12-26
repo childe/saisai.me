@@ -4,7 +4,9 @@ import { PARTS, PART_TYPES, wireR } from './lib/parts.js';
 import { GRID, wirePoints, LEVER_RECT } from './lib/geometry.js';
 import { partVisual, wireFlow } from './lib/viewmodel.js';
 import { specRows, readingText, wireReadingText, formatOhms } from './lib/specs.js';
-import { drawPart } from './lib/drawings.js';
+import { drawPart, drawBelt } from './lib/drawings.js';
+import { mechPose } from './lib/pose.js';
+import { driverOf } from './lib/mech.js';
 import { TASKS, remainingPalette } from './lib/tasks.js';
 import { taskbarHtml, taskbarCacheKey } from './lib/taskbar.js';
 import { drawChip, chipMiniArt, chipViewSvg } from './lib/chip-art.js';
@@ -34,7 +36,7 @@ const PARAM_UI = {
 const blankVisual = () => ({ glow: 0, burnt: false, alarm: false, spin: 0, volume: 0, charge: 0, text: '--', stale: false });
 
 // 比一般元件高的元件：选中框和元件栏小图的上下边。
-const SEL_Y = { relay: [-66, 72], dpdt: [-100, 104], display: [-100, 92] };
+const SEL_Y = { relay: [-66, 72], dpdt: [-100, 104], display: [-100, 92], wheel: [-96, 96] };
 
 // 元件小图的 viewBox（SVG 单位，原点是元件中心）：[x, y, w, h]。
 export function miniBox(type) {
@@ -125,13 +127,36 @@ export function wireItems(state, space, extra = () => '') {
   return items;
 }
 
-function partItems(state, space) {
-  const { circuit, result, damage, relays } = space;
+// 机械元件的选中框：转轮是圆，磁铁是贴身的矩形。
+const MECH_SEL = {
+  wheel: '<circle class="sel" cx="0" cy="0" r="96"/>',
+  magnet: '<rect class="sel" x="-44" y="-24" width="88" height="48" rx="12"/>',
+};
+
+// 画板上的元件：先画转轮，再画传动带（盖在轮盘上，不被不透明的轮盘挡住），然后是其他元件（风扇、粘在轮上的磁铁压在传动带上）。
+export function partItems(state, space) {
+  const { circuit, result, damage, relays, mech } = space;
   const sel = state.selection;
   const outputs = chipOutputs(circuit, result, damage);
-  return circuit.parts.map(p => {
-    const vis = partVisual(p, result.ok ? result.parts[p.id] : undefined, damage, result.ok, relays);
+  const belts = [];
+  for (const w of circuit.parts) {
+    if (w.type !== 'wheel') continue;
+    const m = driverOf(circuit, w);
+    if (!m) continue;
+    belts.push({ id: `belt-${w.id}`, attrs: { class: 'belt-g' }, html: drawBelt([m.x, m.y], [w.x, w.y], state.style) });
+  }
+  const draw = p => {
+    const vis = partVisual(p, result.ok ? result.parts[p.id] : undefined, damage, result.ok, relays, mech);
     const selected = sel?.kind === 'part' && sel.id === p.id;
+    if (PARTS[p.type]?.mech) {
+      const pose = mechPose(circuit, mech, p);
+      const r1 = v => Math.round(v * 100) / 100;
+      return {
+        id: p.id, vis,
+        attrs: { 'data-id': p.id, class: `part ${p.type}`, transform: `translate(${r1(pose.x * GRID)} ${r1(pose.y * GRID)}) rotate(${r1(pose.deg)})` },
+        html: (selected ? MECH_SEL[p.type] : '') + drawPart(p, state.style, vis),
+      };
+    }
     if (p.type === 'chip') {
       const def = circuit.chips?.[p.params.ref];
       const s = ((def ? chipShape(def).half : 2) - 0.4) * GRID + 12;
@@ -155,7 +180,9 @@ function partItems(state, space) {
       attrs: { 'data-id': p.id, class: `part ${p.type}`, transform: `translate(${p.x * GRID} ${p.y * GRID}) rotate(${p.rot * 90})` },
       html: selBox + art,
     };
-  });
+  };
+  const wheels = circuit.parts.filter(p => p.type === 'wheel').map(draw);
+  return [...wheels, ...belts, ...circuit.parts.filter(p => p.type !== 'wheel').map(draw)];
 }
 
 function renderToolbar(dom, state, space) {
@@ -259,6 +286,40 @@ function renderChipView(dom, state, space) {
     '<p class="chip-view-note">只能看，不能改。点里面的模块可以接着往里看。</p></div>';
 }
 
+// 选中普通元件时的面板：标题（自由搭建带读数位）、规格、参数、切换 / 换新、旋转 / 删除。
+export function partPanelHtml(state, space, p) {
+  const def = PARTS[p.type];
+  const task = state.mode === 'task' ? TASKS[state.task.index] : null;
+  const locked = task?.locked?.[p.type] ?? [];
+  const lockedItem = !!task?.lockPreset && !!p.preset;
+  const burnt = !!space.damage.broken[p.id];
+  // 规格和读数只在自由搭建里给：小任务里有猜读数、测极限、找故障的关，会被它们泄题。
+  const free = state.mode === 'free';
+  const hasReading = free && readingText(p, undefined, false) !== null;
+  let body = `<h2>${def.label}${hasReading ? '<span class="reading"></span>' : ''}</h2>`;
+  if (free) {
+    const rows = specRows(p);
+    if (rows.length) body += `<dl class="specs">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  }
+  for (const [k, d] of Object.entries(def.params)) {
+    if (locked.includes(k) || !PARAM_UI[k]) continue;
+    body += paramHtml(k, d, p.params[k]);
+  }
+  if (p.type === 'rheostat') {
+    body += `<div class="param-name">滑片位置</div><input type="range" min="0" max="1" step="0.01" value="${p.params.pos}" data-key="pos">`;
+  }
+  const extra = [];
+  // 按钮只能按住，不能切换。
+  if (def.lever && p.type !== 'button') extra.push('<button class="btn" data-action="toggle">切换</button>');
+  if (burnt) extra.push('<button class="btn on" data-action="repair">换新</button>');
+  if (p.type === 'wheel' && free) extra.push('<button class="btn" data-action="tachometer">打开转速表示例</button>');
+  if (extra.length) body += `<div class="row">${extra.join('')}</div>`;
+  // 转轮转了也一样，不给旋转按钮。
+  const rotatable = p.type !== 'wheel';
+  if (!lockedItem) body += `<div class="row">${rotatable ? '<button class="btn" data-action="rotate">旋转 90°</button>' : ''}<button class="btn danger" data-action="deletePart">删除</button></div>`;
+  return body;
+}
+
 function renderPanel(dom, state, space) {
   const sel = state.selection;
   let readingNow = null;
@@ -278,35 +339,11 @@ function renderPanel(dom, state, space) {
       key = JSON.stringify(['node', p.id, state.mode, lockedItem(p)]);
       if (key !== panelKey) html = '<h2>连接点</h2>' + (lockedItem(p) ? '' : '<div class="row"><button class="btn danger" data-action="deletePart">删除</button></div>');
     } else if (p) {
-      const def = PARTS[p.type];
       const locked = task?.locked?.[p.type] ?? [];
       const { pos, ...rest } = p.params;
       const burnt = !!damage.broken[p.id];
       key = JSON.stringify(['part', p.id, rest, burnt, locked, state.mode, lockedItem(p)]);
-      if (key !== panelKey) {
-        // 规格和读数只在自由搭建里给：小任务里有猜读数、测极限、找故障的关，会被它们泄题。
-        const free = state.mode === 'free';
-        const hasReading = free && readingText(p, undefined, false) !== null;
-        let body = `<h2>${def.label}${hasReading ? '<span class="reading"></span>' : ''}</h2>`;
-        if (free) {
-          const rows = specRows(p);
-          if (rows.length) body += `<dl class="specs">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
-        }
-        for (const [k, d] of Object.entries(def.params)) {
-          if (locked.includes(k) || !PARAM_UI[k]) continue;
-          body += paramHtml(k, d, p.params[k]);
-        }
-        if (p.type === 'rheostat') {
-          body += `<div class="param-name">滑片位置</div><input type="range" min="0" max="1" step="0.01" value="${p.params.pos}" data-key="pos">`;
-        }
-        const extra = [];
-        // 按钮只能按住，不能切换。
-        if (def.lever && p.type !== 'button') extra.push('<button class="btn" data-action="toggle">切换</button>');
-        if (burnt) extra.push('<button class="btn on" data-action="repair">换新</button>');
-        if (extra.length) body += `<div class="row">${extra.join('')}</div>`;
-        if (!lockedItem(p)) body += '<div class="row"><button class="btn" data-action="rotate">旋转 90°</button><button class="btn danger" data-action="deletePart">删除</button></div>';
-        html = body;
-      }
+      if (key !== panelKey) html = partPanelHtml(state, space, p);
       readingNow = readingText(p, space.result.ok ? space.result.parts[p.id] : undefined, space.result.ok);
       const range = dom.panel.querySelector('input[type="range"]');
       if (html === null && range && document.activeElement !== range) range.value = String(p.params.pos);
@@ -397,8 +434,9 @@ export function render(dom, state) {
   dom.confirm.hidden = !state.confirmClear;
   const task = state.mode === 'task';
   if (dom.clearBtn) dom.clearBtn.textContent = task ? '↺ 重来' : '🗑 清空';
-  if (dom.confirmText) dom.confirmText.textContent = task ? '重来这一关？' : '清空画布？';
-  if (dom.confirmYes) dom.confirmYes.textContent = task ? '重来' : '清空';
+  const loading = !!state.pendingLoad;
+  if (dom.confirmText) dom.confirmText.textContent = loading ? '打开转速表示例？现在的电路会被换掉' : task ? '重来这一关？' : '清空画布？';
+  if (dom.confirmYes) dom.confirmYes.textContent = loading ? '打开' : task ? '重来' : '清空';
   renderPanel(dom, state, space);
   renderPackBox(dom, state);
   renderChipView(dom, state, space);

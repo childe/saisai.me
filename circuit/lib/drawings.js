@@ -384,6 +384,55 @@ const DRAW = {
     return leads + `<rect x="-44" y="-92" width="88" height="150" fill="#fff" stroke="${INK}" stroke-width="3"/>` +
       digit(INK, 'rgba(58,46,37,0.1)') + marks;
   },
+
+  // 条形磁铁：本地 +x 一半红色 N，-x 一半蓝色 S，长 1.6 格。
+  magnet(part, style) {
+    if (style === 'cartoon') {
+      return `<rect x="-34" y="-14" width="68" height="28" rx="6" fill="#3c6fd6" stroke="${INK}" stroke-width="3"/>` +
+        `<path d="M0 -14 H28 A6 6 0 0 1 34 -8 V8 A6 6 0 0 1 28 14 H0 Z" fill="#e5533d"/>` +
+        `<rect x="-34" y="-14" width="68" height="28" rx="6" fill="none" stroke="${INK}" stroke-width="3"/>` +
+        `<rect x="-28" y="-10" width="56" height="5" rx="2" fill="#fff" opacity="0.35"/>` +
+        `<text x="17" y="6" text-anchor="middle" class="label" style="fill:#fff;font-weight:bold">N</text>` +
+        `<text x="-17" y="6" text-anchor="middle" class="label" style="fill:#fff;font-weight:bold">S</text>`;
+    }
+    return `<rect x="-32" y="-12" width="32" height="24" fill="#cfdcf7" stroke="${INK}" stroke-width="3"/>` +
+      `<rect x="0" y="-12" width="32" height="24" fill="#f8cfc8" stroke="${INK}" stroke-width="3"/>` +
+      `<text x="16" y="6" text-anchor="middle" class="label" style="fill:#d62d20;font-weight:bold">N</text>` +
+      `<text x="-16" y="6" text-anchor="middle" class="label" style="fill:#2a5bc4;font-weight:bold">S</text>`;
+  },
+
+  // 干簧管：玻璃管里两片簧片，从两端伸到中间错开；接通时簧片尖碰在一起。
+  reed(part, style, vis) {
+    const gap = vis.on ? 2 : 7;
+    const blades = `<line x1="-40" y1="0" x2="8" y2="${-gap}" stroke="#8a8f99" stroke-width="4" stroke-linecap="round"/>` +
+      `<line x1="40" y1="0" x2="-8" y2="${gap}" stroke="#8a8f99" stroke-width="4" stroke-linecap="round"/>`;
+    if (style === 'cartoon') {
+      return line(-80, 0, -46, 0) + line(80, 0, 46, 0) +
+        `<rect x="-46" y="-16" width="92" height="32" rx="16" fill="#dff3ff" fill-opacity="0.7" stroke="${INK}" stroke-width="3"/>` +
+        blades +
+        `<rect x="-36" y="-11" width="60" height="4" rx="2" fill="#fff" opacity="0.8"/>`;
+    }
+    const tip = vis.on ? 0 : -14;
+    return line(-80, 0, -24, 0) + line(80, 0, 24, 0) +
+      `<ellipse cx="0" cy="0" rx="44" ry="20" fill="none" stroke="${INK}" stroke-width="3"/>` +
+      `<circle cx="-24" cy="0" r="3" fill="${INK}"/><circle cx="24" cy="0" r="3" fill="${INK}"/>` +
+      line(-24, 0, 22, tip);
+  },
+
+  // 转轮：半径 2.2 格的圆盘带辐条；整体旋转由视图的 transform 给。
+  wheel(part, style) {
+    const spokes = a => [0, 60, 120].map(d => `<line x1="-${a}" y1="0" x2="${a}" y2="0" stroke="${INK}" stroke-width="${style === 'cartoon' ? 6 : 3}" stroke-linecap="round" transform="rotate(${d})"/>`).join('');
+    if (style === 'cartoon') {
+      return `<circle cx="0" cy="0" r="88" fill="#d9a066" stroke="${INK}" stroke-width="3"/>` +
+        `<circle cx="0" cy="0" r="74" fill="#e8bb85" stroke="#a8743f" stroke-width="3"/>` +
+        spokes(72) +
+        `<circle cx="0" cy="62" r="7" fill="#fff" stroke="${INK}" stroke-width="2"/>` +
+        `<circle cx="0" cy="0" r="14" fill="#8a8f99" stroke="${INK}" stroke-width="3"/>`;
+    }
+    return `<circle cx="0" cy="0" r="88" fill="#fff" fill-opacity="0.6" stroke="${INK}" stroke-width="3"/>` +
+      spokes(86) + `<circle cx="0" cy="62" r="5" fill="${INK}"/>` +
+      `<circle cx="0" cy="0" r="8" fill="#fff" stroke="${INK}" stroke-width="3"/>`;
+  },
 };
 
 function meter(letter, style, vis) {
@@ -401,6 +450,18 @@ function meter(letter, style, vis) {
     `<text x="0" y="8" text-anchor="middle" class="sym">${esc(letter)}</text>` +
     `<text class="reading" x="0" y="42" text-anchor="middle">${text}</text>` +
     `<text x="-36" y="-8" class="pol">+</text>`;
+}
+
+// 风扇中心到被它带动的转轮中心之间的传动带。坐标单位格，输出 SVG 单位。
+export function drawBelt([x1, y1], [x2, y2], style) {
+  const ax = x1 * GRID, ay = y1 * GRID, bx = x2 * GRID, by = y2 * GRID;
+  const len = Math.hypot(bx - ax, by - ay);
+  const [ox, oy] = len > 1e-9 ? [-(by - ay) / len * 9, (bx - ax) / len * 9] : [0, 0];
+  if (style === 'cartoon') {
+    const band = (sx, sy) => `<line x1="${n(ax + sx)}" y1="${n(ay + sy)}" x2="${n(bx + sx)}" y2="${n(by + sy)}" stroke="#3a3a3a" stroke-width="6" stroke-linecap="round"/>`;
+    return `<g class="belt">${band(ox, oy)}${band(-ox, -oy)}</g>`;
+  }
+  return `<g class="belt"><line x1="${n(ax)}" y1="${n(ay)}" x2="${n(bx)}" y2="${n(by)}" stroke="${INK}" stroke-width="3" stroke-dasharray="10 6"/></g>`;
 }
 
 export function drawPart(part, style, visual) {

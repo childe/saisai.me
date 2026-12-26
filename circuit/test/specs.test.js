@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { specRows, readingText, wireReadingText, formatOhms, formatCurrent, formatVoltage, formatPower } from '../lib/specs.js';
-import { PART_TYPES, defaultParams } from '../lib/parts.js';
+import { PART_TYPES, PARTS, defaultParams } from '../lib/parts.js';
 
 const part = (type, params = {}) => ({ id: 'X', type, params: { ...defaultParams(type), ...params } });
 const row = (type, label, params) => specRows(part(type, params)).find(([l]) => l === label)?.[1];
@@ -27,7 +27,7 @@ test('formatters', () => {
 });
 
 test('every part type has a resistance row', () => {
-  for (const t of PART_TYPES) assert.ok(row(t, '电阻') ?? row(t, '内阻'), t);
+  for (const t of PART_TYPES.filter(x => PARTS[x].terms.length)) assert.ok(row(t, '电阻') ?? row(t, '内阻'), t);
 });
 
 test('specs follow params and constants', () => {
@@ -59,4 +59,17 @@ test('wireReadingText', () => {
   assert.equal(wireReadingText({ i: 0 }, true), '0mA');
   assert.equal(wireReadingText(undefined, true), '--');
   assert.equal(wireReadingText({ i: 0.2 }, false), '--');
+});
+
+test('mechanical parts have specs and only reed has a live reading', () => {
+  const m = row('magnet', '工作');
+  for (const k of ['1.5 格', '转轮']) assert.ok(m.includes(k), k);
+  assert.ok(!m.includes('指南针'));
+  assert.ok(row('reed', '工作').includes('1.5'));
+  assert.ok(row('reed', '工作').includes('2 格'));
+  assert.ok(row('reed', '电阻').includes('接通时'));
+  assert.ok(row('wheel', '工作').includes('3 格'));
+  assert.ok(row('wheel', '工作').includes('每秒 1 圈'));
+  for (const t of ['magnet', 'wheel']) assert.equal(readingText(part(t), { v: 0, i: 0, p: 0 }, true), null, t);
+  assert.notEqual(readingText(part('reed'), { v: 0, i: 0, p: 0 }, true), null);
 });
