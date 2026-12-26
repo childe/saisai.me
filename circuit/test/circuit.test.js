@@ -5,7 +5,7 @@ import { createCircuit, addPart, movePart, rotatePart, removePart, setParam, add
 import { build, loop } from './helpers.js';
 
 test('catalog has 20 types with terms', () => {
-  assert.equal(PART_TYPES.length, 20);
+  assert.equal(PART_TYPES.length, 21);
   for (const t of PART_TYPES) assert.ok(PARTS[t].terms.every(n => PARTS[t].termPos[n]));
   assert.deepEqual(PARTS.rheostat.terms, ['a', 'b', 'w']);
   assert.equal(PARTS.switch.lever && PARTS.spdt.lever, true);

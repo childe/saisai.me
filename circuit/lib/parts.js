@@ -1,5 +1,7 @@
 // 元件目录：端点、端点本地网格坐标、参数定义、物理常数。
 
+import { NOTES } from './notes.js';
+
 export const PHYS = Object.freeze({
   V_CELL: 1.5,
   R_CELL: 0.1,
@@ -46,7 +48,7 @@ export const PHYS = Object.freeze({
 export const PART_TYPES = Object.freeze([
   'battery',
   'switch', 'button', 'spdt', 'dpdt', 'relay',
-  'lamp', 'led', 'motor', 'buzzer', 'display',
+  'lamp', 'led', 'motor', 'buzzer', 'note', 'display',
   'resistor', 'rheostat', 'capacitor', 'fuse',
   'ammeter', 'voltmeter',
   'magnet', 'reed', 'wheel',
@@ -66,6 +68,7 @@ export const PARTS = Object.freeze({
   resistor: { label: '电阻', ...two('a', 'b'), params: { ohms: { default: 220, options: [10, 47, 100, 220, 470, 1000] } }, lever: false },
   motor: { label: '小风扇', ...two('a', 'b'), params: {}, lever: false },
   buzzer: { label: '蜂鸣器', ...two('p', 'n'), params: { sound: { default: 'beep', options: ['beep', 'moto', 'siren', 'bird'] } }, lever: false },
+  note: { label: '音符', ...two('p', 'n'), params: { note: { default: '1', options: NOTES } }, lever: false },
   rheostat: {
     label: '滑动变阻器', terms: ['a', 'b', 'w'], termPos: { a: [-2, 0], b: [2, 0], w: [0, -2] },
     params: { pos: { default: 0.5, min: 0, max: 1 } }, lever: false,

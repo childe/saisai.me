@@ -13,6 +13,7 @@ import { drawChip, chipMiniArt, chipViewSvg } from './lib/chip-art.js';
 import { chipOutputs } from './lib/chip-output.js';
 import { expand } from './lib/chips.js';
 import { chipShape, CHIP_ICONS, CHIP_COLORS, CHIP_NAME_MAX, chipName, escapeText } from './lib/chip-shape.js';
+import { NOTE_ROWS, noteParts } from './lib/notes.js';
 import { visibleChips } from './lib/library.js';
 
 export { taskListHtml, taskbarHtml, parseAnswer } from './lib/taskbar.js';
@@ -32,6 +33,9 @@ const PARAM_UI = {
   farads: { name: '容量', label: v => `${v}F` },
   sound: { name: '声音', label: v => ({ beep: '嘀嘀', moto: '摩托车', siren: '警笛', bird: '小鸟' })[v] },
 };
+
+// 音高的控件有两排，单独由 noteHtml 画。
+const PARAM_HTML = { note: noteHtml };
 
 const blankVisual = () => ({ glow: 0, burnt: false, alarm: false, spin: 0, volume: 0, charge: 0, text: '--', stale: false });
 
@@ -57,8 +61,18 @@ export function miniArt(type, style) {
 const paramBtn = (key, v, text, cls = '', extra = '') =>
   `<button class="btn${cls}" data-action="param" data-key="${key}" data-value='${JSON.stringify(v)}'${extra}>${text}</button>`;
 
+// 音高：一排选低音、中音、高音（数字不变），一排选 1–7（高低不变）。
+function noteHtml(value) {
+  const { digit, octave } = noteParts(value);
+  const row = NOTE_ROWS[octave + 1][1];
+  return '<div class="param-name">音高</div>' +
+    `<div class="row notes">${NOTE_ROWS.map(([name, r], k) => paramBtn('note', r[digit - 1], name, k === octave + 1 ? ' on' : '')).join('')}</div>` +
+    `<div class="row notes">${row.map(v => paramBtn('note', v, noteParts(v).digit, v === value ? ' on' : '')).join('')}</div>`;
+}
+
 // 一个参数的面板控件：options 是一排按钮；presets 是「− 值 +」加一排快捷档。
 export function paramHtml(key, d, value) {
+  if (PARAM_HTML[key]) return PARAM_HTML[key](value);
   const ui = PARAM_UI[key];
   let out = `<div class="param-name">${ui.name}</div>`;
   if (d.options) {
@@ -310,7 +324,7 @@ export function partPanelHtml(state, space, p) {
     if (rows.length) body += `<dl class="specs">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
   }
   for (const [k, d] of Object.entries(def.params)) {
-    if (locked.includes(k) || !PARAM_UI[k]) continue;
+    if (locked.includes(k) || !(PARAM_UI[k] || PARAM_HTML[k])) continue;
     body += paramHtml(k, d, p.params[k]);
   }
   if (p.type === 'rheostat') {
@@ -400,8 +414,8 @@ export function buzzerVolumes(state) {
   const { circuit, result, damage } = activeSpace(state);
   const out = {};
   for (const p of expand(circuit).parts) {
-    if (p.type !== 'buzzer') continue;
-    const sound = p.params.sound ?? 'beep';
+    if (p.type !== 'buzzer' && p.type !== 'note') continue;
+    const sound = p.type === 'note' ? `note:${p.params.note}` : p.params.sound ?? 'beep';
     const { volume, drive } = partVisual(p, result.ok ? result.parts[p.id] : undefined, damage, result.ok);
     const prev = out[sound] ?? { volume: 0, drive: 0 };
     out[sound] = { volume: Math.max(prev.volume, volume), drive: Math.max(prev.drive, drive ?? 0) };
