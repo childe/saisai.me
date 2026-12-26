@@ -13,6 +13,7 @@ import { loadLibrary, saveLibrary, libraryDefs } from './lib/library.js';
 import { chipMiniArt } from './lib/chip-art.js';
 import { pinCandidates } from './lib/pack.js';
 import { isTextEntry } from './lib/keys.js';
+import { createFullscreen } from './lib/fullscreen.js';
 import { HOME, fitView, clampView, viewBox, zoomAt, panBy, contentRect } from './lib/viewport.js';
 
 const $ = sel => document.querySelector(sel);
@@ -101,8 +102,13 @@ function localPt(x, y) {
   return [x - r.left, y - r.top];
 }
 
+// 进出全屏后画布尺寸会随系统动画变几次，这段时间里每次都重新看全电路。
+const REFIT_MS = 1000;
+let refitUntil = 0;
+
 new ResizeObserver(() => {
-  if (view) setView(view);
+  if (performance.now() < refitUntil) fitContent();
+  else if (view) setView(view);
   else setView(fitView(HOME, boardSize()));
 }).observe(board);
 
@@ -509,6 +515,15 @@ for (const b of dom.styleButtons) b.addEventListener('click', () => dispatch({ t
 dom.undoBtn.addEventListener('click', () => dispatch({ type: 'undo' }));
 dom.clearBtn.addEventListener('click', () => dispatch({ type: 'askClear' }));
 dom.muteBtn.addEventListener('click', () => dispatch({ type: 'toggleMute' }));
+// ---------- 全屏 ----------
+const fullBtn = $('#fullBtn');
+const fullscreen = createFullscreen(document, on => {
+  document.body.classList.toggle('fullscreen', on);
+  fullBtn.textContent = on ? '✕ 退出全屏' : '⛶ 全屏';
+  refitUntil = performance.now() + REFIT_MS;
+  fitContent();
+});
+fullBtn.addEventListener('click', () => fullscreen.toggle());
 // ---------- 芯片 ----------
 dom.chipBtn.addEventListener('click', () => dispatch({ type: state.boxing || state.packDraft ? 'cancelBox' : 'startBox' }));
 dom.packBox.addEventListener('click', e => {
@@ -611,6 +626,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (state.peek.length) dispatch({ type: 'peekClose' });
     else if (state.boxing || state.packDraft) dispatch({ type: 'cancelBox' });
+    else if (fullscreen.active) fullscreen.exit();
     return;
   }
   const sel = state.selection;
