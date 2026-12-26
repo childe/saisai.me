@@ -64,3 +64,10 @@ test('button press gesture and relay click are wired', () => {
   assert.match(app, /\.click\(state\.muted\)/);
   assert.match(read('sound.js'), /function click\(muted\)/);
 });
+
+test('fullscreen button sits on the board and leaves only the stage', () => {
+  const html = read('index.html');
+  assert.match(html.slice(html.indexOf('class="stage"')), /<button[^>]*id="fullBtn"/);
+  assert.match(read('styles.css'), /body\.fullscreen :is\(\.topbar, #taskbar, #palette\) \{ display: none; \}/);
+  assert.match(read('app.js'), /createFullscreen\(document/);
+});
