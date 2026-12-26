@@ -1,6 +1,8 @@
 // 机械状态：转轮转角（angle）、接通的干簧管（reed）；风扇带动、转角推进、子步数，以及磁铁绑定的编辑。
 import { PHYS } from './parts.js';
-import { mechPose } from './pose.js';
+import { mechPose, boundWheel } from './pose.js';
+import { setPartFields } from './circuit.js';
+import { BOARD } from './geometry.js';
 
 export function createMech() {
   return { angle: {}, reed: {} };
@@ -95,4 +97,87 @@ export function advanceWheels(mech, circuit, result, h) {
 // 子步数：上限转速下每个子步转过的角度不超过 WHEEL_STEP_DEG。
 export function substeps(dt) {
   return Math.max(1, Math.ceil(dt * PHYS.WHEEL_MAX_REV * 360 / PHYS.WHEEL_STEP_DEG - 1e-9));
+}
+
+// ---- 磁铁绑定的编辑 ----
+
+const norm360 = a => {
+  const x = ((a % 360) + 360) % 360;
+  return x === 360 ? 0 : x;
+};
+const norm4 = k => ((k % 4) + 4) % 4;
+const angleOf = (mech, id) => {
+  const a = mech?.angle?.[id];
+  return Number.isFinite(a) ? a : 0;
+};
+
+// 落点 (x, y) 粘到哪个转轮：距轮心 0 < d ≤ MAGNET_STICK_D 里最近的，同距离取 id 数字小的。
+export function stickTarget(circuit, mech, x, y) {
+  let best = null, bd = Infinity;
+  for (const w of wheels(circuit)) {
+    const d = Math.hypot(x - w.x, y - w.y);
+    if (d <= 1e-9 || d > PHYS.MAGNET_STICK_D + 1e-9) continue;
+    if (d < bd - 1e-9 || (Math.abs(d - bd) <= 1e-9 && idNum(w.id) < idNum(best.id))) { best = w; bd = d; }
+  }
+  if (!best) return null;
+  const deg = Math.atan2(y - best.y, x - best.x) * 180 / Math.PI;
+  return {
+    wheel: best.id,
+    r: bd <= 1.5 + 1e-9 ? 1 : 2, // 落在轮缘上（2 格）的总是半径 2
+    ang: norm360(Math.round(deg - angleOf(mech, best.id))),
+  };
+}
+
+const findPart = (circuit, id) => circuit.parts.find(p => p.id === id);
+
+// 放下磁铁时：自由磁铁落在转轮边上就粘上，x, y 改成轮心，朝向换成相对转轮的朝向。
+export function bindMagnet(circuit, mech, id) {
+  const p = findPart(circuit, id);
+  if (p?.type !== 'magnet' || boundWheel(circuit, p)) return circuit;
+  const t = stickTarget(circuit, mech, p.x, p.y);
+  if (!t) return circuit;
+  const w = findPart(circuit, t.wheel);
+  const rot = norm4(Math.round((p.rot * 90 - angleOf(mech, w.id)) / 90));
+  return setPartFields(circuit, id, { x: w.x, y: w.y, rot, params: { wheel: t.wheel, r: t.r, ang: t.ang } });
+}
+
+// 拖动磁铁：粘住的先解绑成自由磁铁（朝向取实际朝向），再放到 (x, y)；自由磁铁只移动。
+export function unbindMagnet(circuit, mech, id, x, y) {
+  const p = findPart(circuit, id);
+  if (!p) return circuit;
+  if (!boundWheel(circuit, p)) return setPartFields(circuit, id, { x, y });
+  const pose = mechPose(circuit, mech, p);
+  return setPartFields(circuit, id, { x, y, rot: norm4(Math.round(pose.deg / 90)), params: { wheel: '', r: 2, ang: 0 } });
+}
+
+// 移动转轮：粘在上面的磁铁 x, y 同步为新轮心（一次改动）。
+export function moveWheel(circuit, id, x, y) {
+  const w = findPart(circuit, id);
+  if (w?.type !== 'wheel' || (w.x === x && w.y === y)) return circuit;
+  const parts = circuit.parts.map(p => {
+    if (p.id === id) return { ...p, x, y };
+    if (boundWheel(circuit, p) === w) return { ...p, x, y };
+    return p;
+  });
+  return { ...circuit, rev: circuit.rev + 1, parts };
+}
+
+const clampTo = (v, hi) => Math.min(hi, Math.max(0, v));
+
+// 删除转轮前：粘在上面的磁铁按此刻的实际位置（取整到格点）和朝向（取整到 90°）变成自由磁铁。
+export function releaseWheel(circuit, mech, id) {
+  const w = findPart(circuit, id);
+  if (w?.type !== 'wheel') return circuit;
+  let c = circuit;
+  for (const p of circuit.parts) {
+    if (boundWheel(circuit, p) !== w) continue;
+    const pose = mechPose(circuit, mech, p);
+    c = setPartFields(c, p.id, {
+      x: clampTo(Math.round(pose.x), BOARD.w),
+      y: clampTo(Math.round(pose.y), BOARD.h),
+      rot: norm4(Math.round(pose.deg / 90)),
+      params: { wheel: '', r: 2, ang: 0 },
+    });
+  }
+  return c;
 }

@@ -11,6 +11,8 @@ import { checkPack, packChip, unpackChip, packMessage, pinCandidates, defaultPin
 import { emptyLibrary, libraryDefs, addDefs, removeChip, renameInLibrary } from './library.js';
 import { cleanName } from './chip-shape.js';
 import { createRelays } from './relay.js';
+import { createMech, bindMagnet, unbindMagnet, moveWheel, releaseWheel } from './mech.js';
+import { boundWheel } from './pose.js';
 import { TASKS, evaluateTask, remainingPalette } from './tasks.js';
 
 const HISTORY_MAX = 100;
@@ -18,7 +20,7 @@ const HISTORY_MAX = 100;
 const WRONG_HINT = '不是它。好的地方是 0 V，坏的地方才是 3 V。换一道再来';
 
 function makeSpace(circuit, damage = createDamage()) {
-  return { ...settle(circuit, damage, createRelays()), history: [] };
+  return { ...settle(circuit, damage, createRelays(), undefined, createMech()), history: [] };
 }
 
 // 从 n 个变体里均匀选一个，排除上一个（prev），让「重来」换一道题。
@@ -89,8 +91,8 @@ function commit(state, circuit, { coalesce = false, extra = {}, damage, idMap = 
     history = [...history, { circuit: space.circuit, idMap: undoMap }];
     if (history.length > HISTORY_MAX) history = history.slice(history.length - HISTORY_MAX);
   }
-  const st = remapState({ damage: damage ?? space.damage, relays: space.relays, caps: space.caps }, idMap);
-  const ws = settle(circuit, st.damage, st.relays, st.caps);
+  const st = remapState({ damage: damage ?? space.damage, relays: space.relays, caps: space.caps, mech: space.mech }, idMap);
+  const ws = settle(circuit, st.damage, st.relays, st.caps, st.mech);
   return withSpace(state, { ...space, ...ws, history }, extra);
 }
 
@@ -109,7 +111,7 @@ function restartTask(state, space, task) {
   const base = task.preset(variant);
   const fresh = { ...base, rev: c.rev + 1, topoRev: c.topoRev + 1, nextId: Math.max(base.nextId, c.nextId) };
   const next = {
-    ...space, ...settle(fresh, createDamage(), createRelays()), history: [],
+    ...space, ...settle(fresh, createDamage(), createRelays(), undefined, createMech()), history: [],
     variantIndex, variant, progress: task.initProgress(), passed: false, hint: null,
   };
   return withSpace(state, next, { confirmClear: false, selection: null });
@@ -139,7 +141,7 @@ export function reduce(state, action) {
         if (parts === sp.circuit.parts) return out;
         const circuit = { ...sp.circuit, parts, rev: sp.circuit.rev + 1, topoRev: sp.circuit.topoRev + 1 };
         // 重新 settle 但保留损坏和继电器状态
-        return { ...out, [left]: { ...sp, ...settle(circuit, sp.damage, sp.relays, sp.caps) } };
+        return { ...out, [left]: { ...sp, ...settle(circuit, sp.damage, sp.relays, sp.caps, sp.mech) } };
       }
     case 'setStyle':
       if (action.style !== 'cartoon' && action.style !== 'symbol') return state;
@@ -152,15 +154,29 @@ export function reduce(state, action) {
       const params = task?.defaults?.[action.partType] ?? {};
       const r = addPart(c, action.partType, action.x, action.y, params);
       if (!r.id) return state;
-      return commit(state, r.circuit, { extra: { selection: { kind: 'part', id: r.id } } });
+      // 磁铁放在转轮边上就粘上，和放下是同一条撤销记录。
+      const placed = action.partType === 'magnet' ? bindMagnet(r.circuit, space.mech, r.id) : r.circuit;
+      return commit(state, placed, { extra: { selection: { kind: 'part', id: r.id } } });
     }
-    case 'move':
+    case 'move': {
       // 挪动、旋转预置元件会让端点重合，等于偷偷接线。
       if (lockedPart(task, c, action.id)) return state;
-      return commit(state, movePart(c, action.id, action.x, action.y), { coalesce: !!action.coalesce });
-    case 'rotate':
+      const p = findPart(c, action.id);
+      let next;
+      if (p?.type === 'wheel') next = moveWheel(c, p.id, action.x, action.y);
+      else if (boundWheel(c, p)) next = unbindMagnet(c, space.mech, p.id, action.x, action.y);
+      else next = movePart(c, action.id, action.x, action.y);
+      return commit(state, next, { coalesce: !!action.coalesce });
+    }
+    case 'drop':
+      // 拖动磁铁后松手：落在转轮边上就粘上，和前面的拖动合成一条撤销记录。
+      return commit(state, bindMagnet(c, space.mech, action.id), { coalesce: !!action.coalesce });
+    case 'rotate': {
       if (lockedPart(task, c, action.id)) return state;
+      const t = findPart(c, action.id)?.type;
+      if (t === 'wheel' || t === 'compass') return state;
       return commit(state, rotatePart(c, action.id));
+    }
     case 'connect': {
       // 两端可以是端点，也可以是导线上的一点（先分割）；任一步失败，整个动作作废。
       const { from, to } = action;
@@ -206,7 +222,9 @@ export function reduce(state, action) {
     case 'deletePart': {
       if (lockedPart(task, c, action.id)) return state;
       const sel = sameSelection(state.selection, { kind: 'part', id: action.id }) ? null : state.selection;
-      return commit(state, removePart(c, action.id), { extra: { selection: sel } });
+      // 删转轮：粘在上面的磁铁先按实际姿态变成自由磁铁，留在原地。
+      const base = findPart(c, action.id)?.type === 'wheel' ? releaseWheel(c, space.mech, action.id) : c;
+      return commit(state, removePart(base, action.id), { extra: { selection: sel } });
     }
     case 'deleteWire': {
       if (lockedWire(task, c, action.id)) return state;
@@ -216,14 +234,14 @@ export function reduce(state, action) {
     case 'repair': {
       const d = repair(space.damage, action.id);
       if (d === space.damage) return state;
-      return withSpace(state, { ...space, ...settle(c, d, space.relays, space.caps) });
+      return withSpace(state, { ...space, ...settle(c, d, space.relays, space.caps, space.mech) });
     }
     case 'repairChip': {
       // 模块里烧坏的零件一次全换新；和单个零件的换新一样不进撤销历史。
       const broken = chipOutputs(c, space.result, space.damage).get(action.id)?.broken ?? [];
       if (!broken.length) return state;
       const d = broken.reduce(repair, space.damage);
-      return withSpace(state, { ...space, ...settle(c, d, space.relays, space.caps) });
+      return withSpace(state, { ...space, ...settle(c, d, space.relays, space.caps, space.mech) });
     }
     case 'select': {
       const target = action.target ? { kind: action.target.kind, id: action.target.id } : null;
@@ -237,8 +255,8 @@ export function reduce(state, action) {
       // 按钮不跟着撤销走：恢复出来的快照里一律是松开的
       const released = releaseButtons(snap.parts);
       const restored = { ...snap, parts: released, rev: c.rev + 1, topoRev: c.topoRev + 1, nextId: Math.max(snap.nextId, c.nextId) };
-      const st = remapState({ damage: space.damage, relays: space.relays, caps: space.caps }, entry.idMap);
-      const ws = settle(restored, st.damage, st.relays, st.caps);
+      const st = remapState({ damage: space.damage, relays: space.relays, caps: space.caps, mech: space.mech }, entry.idMap);
+      const ws = settle(restored, st.damage, st.relays, st.caps, st.mech);
       return withSpace(state, { ...space, ...ws, history: space.history.slice(0, -1) }, { selection: null });
     }
     case 'askClear':
@@ -251,7 +269,7 @@ export function reduce(state, action) {
       const base = createCircuit();
       const fresh = { ...base, rev: c.rev + 1, topoRev: c.topoRev + 1, nextId: Math.max(base.nextId, c.nextId) };
       const history = [...space.history, { circuit: c, idMap: null }].slice(-HISTORY_MAX);
-      return withSpace(state, { ...space, ...settle(fresh, createDamage(), createRelays()), history }, { confirmClear: false, selection: null });
+      return withSpace(state, { ...space, ...settle(fresh, createDamage(), createRelays(), undefined, createMech()), history }, { confirmClear: false, selection: null });
     }
     case 'loadShared': {
       // 打开分享链接：换掉自由搭建的电路，撤销栈清空；小任务那边不动。

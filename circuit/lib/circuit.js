@@ -61,6 +61,25 @@ export function setParam(c, id, key, value) {
   });
 }
 
+// 一次改元件的位置、朝向和若干参数（只算一次改动）；不合法的参数忽略，什么都没变返回原电路。
+export function setPartFields(c, id, { x, y, rot, params } = {}) {
+  return updatePart(c, id, p => {
+    let next = p;
+    const put = (k, v) => {
+      if (v === undefined || next[k] === v) return;
+      next = { ...next, [k]: v };
+    };
+    put('x', x);
+    put('y', y);
+    put('rot', rot);
+    for (const [k, v] of Object.entries(params ?? {})) {
+      if (!isValidParam(p.type, k, v) || next.params[k] === v) continue;
+      next = { ...next, params: { ...next.params, [k]: v } };
+    }
+    return next;
+  });
+}
+
 const touches = (w, id) => w.a.part === id || w.b.part === id;
 
 // 删掉 ids 里已经没有任何导线的连接点。
