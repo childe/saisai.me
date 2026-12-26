@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PART_TYPES, PARTS, PHYS, defaultParams, isValidParam } from '../lib/parts.js';
-import { FORBIDDEN_IN_CHIP } from '../lib/chips.js';
 
 test('mechanical parts are appended to the palette in order', () => {
   assert.deepEqual(PART_TYPES.slice(-3), ['magnet', 'reed', 'wheel']);
@@ -23,10 +22,6 @@ test('magnet params validate wheel / r / ang', () => {
   assert.ok(isValidParam('magnet', 'ang', 359));
   for (const v of [360, -1, 1.5]) assert.equal(isValidParam('magnet', 'ang', v), false);
   assert.deepEqual(defaultParams('magnet'), { wheel: '', r: 2, ang: 0 });
-});
-
-test('mechanical parts cannot go into a chip', () => {
-  for (const t of ['magnet', 'reed', 'wheel']) assert.ok(FORBIDDEN_IN_CHIP.has(t));
 });
 
 test('mechanical constants', () => {

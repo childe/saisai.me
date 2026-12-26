@@ -2,11 +2,12 @@
 import { partInfo } from './chip-shape.js';
 import { terminalPoint, rotatePoint } from './geometry.js';
 import { settle, tick } from './engine.js';
+import { carryParams } from './pose.js';
 
 // 芯片里不许放要操作的零件和要读数的零件；灯、LED、蜂鸣器可以放，模块本体替它们发光、出声。
+// 磁铁、干簧管、转轮、小风扇也可以放：展开后保留原来的位置，模块里外按实际距离互相影响。
 export const FORBIDDEN_IN_CHIP = new Set([
-  'switch', 'button', 'spdt', 'dpdt', 'motor', 'display', 'ammeter', 'voltmeter', 'rheostat',
-  'magnet', 'reed', 'wheel',
+  'switch', 'button', 'spdt', 'dpdt', 'display', 'ammeter', 'voltmeter', 'rheostat',
 ]);
 
 const hasChip = c => c.parts.some(p => p.type === 'chip');
@@ -57,7 +58,7 @@ function expandLevel(level, chips, prefix, tf, stack, out) {
       continue;
     }
     const [x, y] = place(tf, [p.x, p.y]);
-    out.parts.push({ ...p, id: prefix + p.id, x, y, rot: (p.rot + tf.rot) % 4 });
+    out.parts.push({ ...p, id: prefix + p.id, x, y, rot: (p.rot + tf.rot) % 4, params: carryParams(p, id => prefix + id, tf.rot) });
   }
   const local = { parts: level.parts, chips };
   const junctions = junctionPairs(local).map((j, i) => ({ id: `j${i}`, a: j.a, b: j.b }));
@@ -179,11 +180,12 @@ export function remapState(st, idMap) {
   if (st.damage) out.damage = { ...st.damage, broken: rec(st.damage.broken), hold: rec(st.damage.hold), alarm: rec(st.damage.alarm) };
   if (st.relays) out.relays = { ...st.relays, on: rec(st.relays.on), hold: rec(st.relays.hold) };
   if (st.caps) out.caps = { ...st.caps, v: rec(st.caps.v) };
+  if (st.mech) out.mech = { ...st.mech, angle: rec(st.mech.angle), reed: rec(st.mech.reed) };
   return out;
 }
 
 // 编辑器用的 settle：有芯片时在展开后的电路上解，结果里的 circuit 换回编辑电路。
-// 机械元件不进芯片，展开后顶层 id 不变，机械状态直接按顶层 id 用。
+// 机械状态也按展开后的 id 记：顶层零件 id 不变，模块里的是「<实例 id>/<内部 id>」。
 export function settleCircuit(circuit, damage, relays, caps, mech) {
   if (!hasChip(circuit)) return settle(circuit, damage, relays, caps, mech);
   return { ...settle(expand(circuit), damage, relays, caps, mech), circuit };

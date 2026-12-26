@@ -27,3 +27,16 @@ export function mechPose(circuit, mech, part) {
   }
   return { x: part.x, y: part.y, deg: rotDeg };
 }
+
+// 零件被带进别的电路（展开、拆开模块）时的参数：粘住的磁铁换成转轮的新 id，绑定角度跟着整体转 rot 个 90°。
+// 其他零件原样返回。朝向由零件的 rot 管，不在这里。
+export function carryParams(part, renameWheel, rot) {
+  if (part.type !== 'magnet' || !part.params?.wheel) return part.params;
+  return { ...part.params, wheel: renameWheel(part.params.wheel), ang: (part.params.ang + 90 * rot) % 360 };
+}
+
+// 粘在转轮上的磁铁：所属的零件要在同一份电路里，而且是转轮。
+export function bindingsOk(parts) {
+  const wheels = new Set(parts.filter(p => p.type === 'wheel').map(p => p.id));
+  return parts.every(p => p.type !== 'magnet' || !p.params.wheel || wheels.has(p.params.wheel));
+}
