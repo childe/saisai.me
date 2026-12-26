@@ -3,6 +3,7 @@ import { partInfo, cleanName } from './chip-shape.js';
 import { terminalPoint, wirePoints, rotatePoint, BOARD } from './geometry.js';
 import { FORBIDDEN_IN_CHIP, chipBudget, expand, junctionPairs } from './chips.js';
 import { PHYS } from './parts.js';
+import { carryParams } from './pose.js';
 
 const EPS = 1e-9;
 
@@ -325,7 +326,7 @@ export function unpackChip(circuit, instId) {
   };
   const newParts = inner.parts.map(q => {
     const [x, y] = place([q.x, q.y]);
-    return { ...q, id: partId.get(q.id), x, y, rot: (q.rot + I.rot) % 4, params: { ...q.params } };
+    return { ...q, id: partId.get(q.id), x, y, rot: (q.rot + I.rot) % 4, params: { ...carryParams(q, id => partId.get(id), I.rot) } };
   });
   const parts = [...circuit.parts.slice(0, idx), ...newParts, ...circuit.parts.slice(idx + 1)];
   const remapEnd = e => (e.part === I.id ? pinEnd(e.term) : e);

@@ -90,6 +90,6 @@ test('chipOutputs: buzzer volume and broken list', () => {
 test('chipOutputs: failed solve gives no glow and no sound', () => {
   const c = powered(ledDef());
   const out = chipOutputs(c, { ok: false, parts: {} }, createDamage());
-  assert.deepEqual(out.get('p9'), { glow: 0, color: null, volume: 0, broken: [] });
+  assert.deepEqual(out.get('p9'), { glow: 0, color: null, volume: 0, spin: 0, broken: [] });
   assert.equal(chipOutputs(makeCircuit({ parts: [['p1', 'battery', 10, 10]] }), { ok: false, parts: {} }, createDamage()).size, 0);
 });

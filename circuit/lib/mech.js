@@ -44,19 +44,21 @@ export function updateReeds(mech, circuit) {
   return { ...mech, reed };
 }
 
+// id 最后一段的数字：模块里的零件展开后叫「p7/p3」，取 3，封装前后比较结果一样。
 const idNum = id => {
-  const n = Number(String(id).slice(1));
+  const n = Number(String(id).split('/').at(-1).slice(1));
   return Number.isFinite(n) ? n : Infinity;
 };
+const idBefore = (a, b) => (idNum(a) !== idNum(b) ? idNum(a) < idNum(b) : a < b);
 
-// 带动转轮的风扇：中心距离 ≤ WHEEL_DRIVE_D 里最近的，同距离取 id 数字小的。
+// 带动转轮的风扇：中心距离 ≤ WHEEL_DRIVE_D 里最近的，同距离取 id 最后一段数字小的，再相同取整个 id 小的。
 export function driverOf(circuit, wheel) {
   let best = null, bd = Infinity;
   for (const p of circuit.parts) {
     if (p.type !== 'motor') continue;
     const d = Math.hypot(p.x - wheel.x, p.y - wheel.y);
     if (d > PHYS.WHEEL_DRIVE_D + 1e-9) continue;
-    if (d < bd - 1e-9 || (Math.abs(d - bd) <= 1e-9 && idNum(p.id) < idNum(best.id))) { best = p; bd = d; }
+    if (d < bd - 1e-9 || (Math.abs(d - bd) <= 1e-9 && idBefore(p.id, best.id))) { best = p; bd = d; }
   }
   return best;
 }

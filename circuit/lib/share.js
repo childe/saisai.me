@@ -1,6 +1,7 @@
 // 分享链接：电路 ⇄ 紧凑 JSON ⇄ 压缩后的 base64url；载入时逐项校验，不信任链接里的数据。
 import { PARTS, defaultParams, isValidParam } from './parts.js';
 import { BOARD } from './geometry.js';
+import { bindingsOk } from './pose.js';
 import { partInfo, CHIP_ICONS, CHIP_COLORS, cleanName } from './chip-shape.js';
 import { FORBIDDEN_IN_CHIP, chipBudget, hasCycle, usedDefs } from './chips.js';
 
@@ -128,6 +129,7 @@ export function unpackDefs(k) {
   if (hasCycle(chips)) return null;
   for (const def of Object.values(chips)) {
     const parts = new Map(def.circuit.parts.map(q => [q.id, q]));
+    if (!bindingsOk(def.circuit.parts)) return null;
     for (const q of def.circuit.parts) if (q.type === 'chip' && !Object.hasOwn(chips, q.params.ref)) return null;
     for (const wire of def.circuit.wires) if (!termOk(parts, chips, wire.a) || !termOk(parts, chips, wire.b)) return null;
     const seen = new Set();
@@ -161,11 +163,7 @@ export function unpackCircuit(obj) {
     wireIds.add(w.id);
     wires.push(w);
   }
-  // 粘在转轮上的磁铁：所属的零件要在这份电路里，而且是转轮。
-  for (const p of parts.values()) {
-    if (p.type !== 'magnet' || p.params.wheel === '') continue;
-    if (parts.get(p.params.wheel)?.type !== 'wheel') return null;
-  }
+  if (!bindingsOk([...parts.values()])) return null;
   const c = { rev: 0, topoRev: 0, nextId: obj.n, parts: [...parts.values()], wires };
   if (c.parts.some(p => p.type === 'chip')) {
     c.chips = chips;

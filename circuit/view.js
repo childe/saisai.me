@@ -4,7 +4,7 @@ import { PARTS, PART_TYPES, wireR } from './lib/parts.js';
 import { GRID, wirePoints, LEVER_RECT } from './lib/geometry.js';
 import { partVisual, wireFlow } from './lib/viewmodel.js';
 import { specRows, readingText, wireReadingText, formatOhms } from './lib/specs.js';
-import { drawPart, drawBelt } from './lib/drawings.js';
+import { drawPart, drawBelt, spinArt } from './lib/drawings.js';
 import { mechPose } from './lib/pose.js';
 import { driverOf } from './lib/mech.js';
 import { TASKS, remainingPalette } from './lib/tasks.js';
@@ -133,18 +133,29 @@ const MECH_SEL = {
   magnet: '<rect class="sel" x="-44" y="-24" width="88" height="48" rx="12"/>',
 };
 
+// 传动带：谁带动谁由展开后的电路判断。一头在模块里时连到模块中心（被模块本体盖住），两头在同一个模块里就不画。
+function beltItems(circuit, style) {
+  const run = expand(circuit);
+  const tops = new Map(circuit.parts.map(p => [p.id, p]));
+  const shown = p => tops.get(p.id.split('/')[0]);
+  const items = [];
+  for (const w of run.parts) {
+    if (w.type !== 'wheel') continue;
+    const m = driverOf(run, w);
+    if (!m) continue;
+    const from = shown(m), to = shown(w);
+    if (from === to) continue;
+    items.push({ id: `belt-${w.id}`, attrs: { class: 'belt-g' }, html: drawBelt([from.x, from.y], [to.x, to.y], style) });
+  }
+  return items;
+}
+
 // 画板上的元件：先画转轮，再画传动带（盖在轮盘上，不被不透明的轮盘挡住），然后是其他元件（风扇、粘在轮上的磁铁压在传动带上）。
 export function partItems(state, space) {
   const { circuit, result, damage, relays, mech } = space;
   const sel = state.selection;
   const outputs = chipOutputs(circuit, result, damage);
-  const belts = [];
-  for (const w of circuit.parts) {
-    if (w.type !== 'wheel') continue;
-    const m = driverOf(circuit, w);
-    if (!m) continue;
-    belts.push({ id: `belt-${w.id}`, attrs: { class: 'belt-g' }, html: drawBelt([m.x, m.y], [w.x, w.y], state.style) });
-  }
+  const belts = beltItems(circuit, state.style);
   const draw = p => {
     const vis = partVisual(p, result.ok ? result.parts[p.id] : undefined, damage, result.ok, relays, mech);
     const selected = sel?.kind === 'part' && sel.id === p.id;
@@ -167,11 +178,8 @@ export function partItems(state, space) {
         html: selBox + drawChip(p, def, state.style, outputs.get(p.id) ?? null),
       };
     }
-    let art = drawPart(p, state.style, vis);
-    if (p.type === 'motor' && Math.abs(vis.spin) >= 0.05) {
-      const period = Math.round((1 / Math.abs(vis.spin)) * 100) / 100;
-      art = art.replace('class="fan"', `class="fan spinning" style="animation-duration:${period}s;animation-direction:${vis.spin < 0 ? 'reverse' : 'normal'}"`);
-    }
+    const drawn = drawPart(p, state.style, vis);
+    const art = p.type === 'motor' ? spinArt(drawn, vis.spin) : drawn;
     const [top, bottom] = SEL_Y[p.type] ?? [p.type === 'rheostat' || PARTS[p.type].lever ? -84 : -46, 46];
     const selBox = !selected ? '' : p.type === 'node' ? '<circle class="sel" cx="0" cy="0" r="16"/>' : `<rect class="sel" x="-74" y="${top}" width="148" height="${bottom - top}" rx="12"/>`;
     return {

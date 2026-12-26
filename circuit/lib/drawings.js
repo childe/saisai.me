@@ -207,10 +207,9 @@ const DRAW = {
 
   motor(part, style) {
     if (style === 'cartoon') {
-      const blade = a => `<ellipse cx="0" cy="-12" rx="7" ry="13" fill="#7cc4f0" stroke="${INK}" stroke-width="2" transform="rotate(${a})"/>`;
       return line(-80, 0, -26, 0) + line(80, 0, 26, 0) +
         `<circle cx="0" cy="0" r="26" fill="#f4f1ea" stroke="${INK}" stroke-width="3"/>` +
-        `<g class="fan">${blade(0)}${blade(120)}${blade(240)}<circle cx="0" cy="0" r="5" fill="${INK}"/></g>`;
+        fanBlades();
     }
     return line(-80, 0, -22, 0) + line(80, 0, 22, 0) +
       `<circle cx="0" cy="0" r="22" fill="#fff" stroke="${INK}" stroke-width="3"/>` +
@@ -450,6 +449,26 @@ function meter(letter, style, vis) {
     `<text x="0" y="8" text-anchor="middle" class="sym">${esc(letter)}</text>` +
     `<text class="reading" x="0" y="42" text-anchor="middle">${text}</text>` +
     `<text x="-36" y="-8" class="pol">+</text>`;
+}
+
+// 三片扇叶：小风扇的卡通画法和模块上的风扇标记共用。
+const fanBlades = () => {
+  const blade = a => `<ellipse cx="0" cy="-12" rx="7" ry="13" fill="#7cc4f0" stroke="${INK}" stroke-width="2" transform="rotate(${a})"/>`;
+  return `<g class="fan">${blade(0)}${blade(120)}${blade(240)}<circle cx="0" cy="0" r="5" fill="${INK}"/></g>`;
+};
+
+export const isSpinning = spin => Math.abs(spin) >= 0.05;
+
+// 让画里的扇叶按转速（圈/秒，带方向）转起来；几乎不转时原样返回。
+export function spinArt(art, spin) {
+  if (!isSpinning(spin)) return art;
+  const period = Math.round((1 / Math.abs(spin)) * 100) / 100;
+  return art.replace('class="fan"', `class="fan spinning" style="animation-duration:${period}s;animation-direction:${spin < 0 ? 'reverse' : 'normal'}"`);
+}
+
+// 模块里有风扇在转时的标记：一个转着的小风扇，中心在原点，半径约 18。
+export function fanBadge(spin) {
+  return `<circle cx="0" cy="0" r="18" fill="#f4f1ea" stroke="${INK}" stroke-width="3"/><g transform="scale(0.62)">${spinArt(fanBlades(), spin)}</g>`;
 }
 
 // 风扇中心到被它带动的转轮中心之间的传动带。坐标单位格，输出 SVG 单位。
