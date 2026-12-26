@@ -161,6 +161,11 @@ export function unpackCircuit(obj) {
     wireIds.add(w.id);
     wires.push(w);
   }
+  // 粘在转轮上的磁铁：所属的零件要在这份电路里，而且是转轮。
+  for (const p of parts.values()) {
+    if (p.type !== 'magnet' || p.params.wheel === '') continue;
+    if (parts.get(p.params.wheel)?.type !== 'wheel') return null;
+  }
   const c = { rev: 0, topoRev: 0, nextId: obj.n, parts: [...parts.values()], wires };
   if (c.parts.some(p => p.type === 'chip')) {
     c.chips = chips;
