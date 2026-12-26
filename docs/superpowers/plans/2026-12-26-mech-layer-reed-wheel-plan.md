@@ -53,18 +53,20 @@
 | `circuit/lib/compass.js`（新） | `compassTarget`、`smoothAngle` |
 | `circuit/lib/drawings.js`（改） | 4 个新元件两种画法、`drawBelt` |
 | `circuit/lib/viewmodel.js`（改） | `partVisual` 第 6 参 `mech`：干簧管 `vis.on` |
-| `circuit/lib/specs.js`（改） | 4 个新元件规格；无端点元件没有实时读数 |
+| `circuit/lib/specs.js`（改，Task 1） | 4 个新元件规格；无端点元件没有实时读数 |
 | `circuit/lib/geometry.js`（改） | `hitTest` 第 5 参 `mech`，机械元件按姿态命中 |
 | `circuit/view.js`、`circuit/app.js`（改） | 按姿态绘制、传动带、指针平滑、拖动/放下、示例入口与确认框 |
 | `circuit/test/*`（新/改） | 见各任务 |
 
 ---
 
-### Task 1: 元件目录、参数校验、模块禁用
+### Task 1: 元件目录、参数校验、模块禁用、规格面板
 
 **Files:**
 - Modify: `circuit/lib/parts.js`
 - Modify: `circuit/lib/chips.js:7-9`
+- Modify: `circuit/lib/specs.js`（4 个新元件的规格与读数规则，本任务一次写成最终形态）
+- Modify: `circuit/test/specs.test.js`
 - Modify: `circuit/test/circuit.test.js:8`、`circuit/test/node-solve.test.js:27`（17 → 21）
 - Test: `circuit/test/parts-mech.test.js`（新）
 
@@ -77,6 +79,9 @@
   - `PARTS.wheel = { label: '转轮', terms: [], termPos: {}, groups: [], params: {}, lever: false, mech: true, body: { x0: -2.2, x1: 2.2, y0: -2.2, y1: 2.2 } }`
   - `isValidParam(type, key, value)`：参数定义带 `pattern` 时，`typeof value === 'string' && pattern.test(value)`
   - `FORBIDDEN_IN_CHIP` 含 4 个新类型
+  - `PHYS.WHEEL_V_EPS = 1e-6`（风扇端电压绝对值低于它按 0 算，吸收求解器 `GMIN` 对地电导留下的残余电压，见 Task 2 `wheelSpeed`）
+  - `SPECS.magnet / reed / compass / wheel`：`[['工作', 文案]]`，文案取 spec「元件栏与规格面板」原文；干簧管再加 `['电阻', `接通时 ${formatOhms(PHYS.R_CLOSED)}，断开时不导电`]`，数值用 `PHYS` 常数拼。转轮文案里的「5V」「1 圈」从 `PHYS.WHEEL_V_PER_REV × PHYS.WHEEL_MAX_REV`、`PHYS.WHEEL_MAX_REV` 拼出（Task 5 若降上限，文案自动跟上）
+  - `readingText`：`magnet`、`compass`、`wheel` 返回 `null`（判断条件写成「`PARTS[type]?.terms.length === 0`」，与 `display`、`node` 并列）
 
 - [ ] **Step 1: 写失败测试 `test/parts-mech.test.js`**
 
@@ -98,9 +103,18 @@ test('mechanical parts cannot go into a chip', () => {
 });
 ```
 
+```js
+// specs.test.js 追加（同时把 import 改成 `import { PART_TYPES, PARTS, defaultParams } from '../lib/parts.js'`）
+test('mechanical parts have specs and only reed has a live reading', () => {
+  // row('magnet','工作') 含 '1.5 格'、'指南针'、'转轮'；row('reed','工作') 含 '1.5'、'2 格'；row('reed','电阻') 含 '接通时'；
+  // row('compass','工作') 含 '竖着'；row('wheel','工作') 含 '3 格'、'每秒 1 圈'
+  // readingText(magnet/compass/wheel, …) === null；readingText(reed, {v:0,i:0,p:0}, true) !== null
+});
+```
+
 - [ ] **Step 2: 运行确认失败**：`cd circuit && node --test test/parts-mech.test.js` → FAIL（`PART_TYPES.slice(-4)` 不等）。
 - [ ] **Step 3: 实现**：按 Interfaces 改 `parts.js`（`PART_TYPES` 注释改为「电源｜开关｜用电器｜电阻和保护｜电表｜磁和机械」）、`chips.js`；把两处 `PART_TYPES.length, 17` 改成 21。另外两处让本任务可独立提交：
-  - `test/specs.test.js` 的 `every part type has a resistance row` 循环改成 `PART_TYPES.filter(t => PARTS[t].terms.length)`（无端点元件不接电路、没有电阻行；这是最终形态）。
+  - `test/specs.test.js` 的 `every part type has a resistance row` 循环改成 `PART_TYPES.filter(t => PARTS[t].terms.length)`，并补 `PARTS` 导入（无端点元件不接电路、没有电阻行；干簧管有两个端点，靠本任务写的 `SPECS.reed` 电阻行通过；这是最终形态，不要临时排除干簧管）。
   - `lib/drawings.js` 的 `DRAW` 给 4 个类型加占位画法（一个 `<rect>`），Task 8 替换。
 - [ ] **Step 4: 全量测试**：`cd circuit && node --test test/` → 全绿。
 - [ ] **Step 5: Commit**：`git add circuit && git commit -m "feat(circuit): 机械元件目录与参数校验"`
@@ -128,8 +142,8 @@ test('mechanical parts cannot go into a chip', () => {
   - `reedOnSet(mech) -> Set<string>`
   - `updateReeds(mech, circuit) -> mech`：对每个 `reed`，取所有磁铁 `mechPose` 到干簧管中心 `(x, y)` 的最小距离 `d`；已接通时 `d ≤ REED_OFF_D` 保持，否则 `d ≤ REED_ON_D` 接通；没变返回同一对象
   - `driverOf(circuit, wheel) -> motorPart | null`：中心距离 `≤ WHEEL_DRIVE_D` 的风扇里最近的，同距离取 `Number(id.slice(1))` 小的
-  - `wheelSpeed(circuit, result, wheel) -> number`：没有 driver 或 `!result.ok` 时 0，否则 `clamp(result.parts[m.id].v / WHEEL_V_PER_REV, -WHEEL_MAX_REV, WHEEL_MAX_REV)`
-  - `anySpinning(circuit, result) -> boolean`
+  - `wheelSpeed(circuit, result, wheel) -> number`：没有 driver 或 `!result.ok` 时 0；`v = result.parts[m.id].v`，`|v| < PHYS.WHEEL_V_EPS` 时 0（风扇只连了一端时求解器仍会给出 1e-8 量级的残余电压）；否则 `clamp(v / WHEEL_V_PER_REV, -WHEEL_MAX_REV, WHEEL_MAX_REV)`
+  - `anySpinning(circuit, result) -> boolean`：任一转轮 `wheelSpeed !== 0`（与 `advanceWheels` 共用 `wheelSpeed`，不另判电压）
   - `advanceWheels(mech, circuit, result, h) -> mech`：每个转轮 `angle += 360 × speed × h`，归一到 `[0, 360)`；全部速度为 0 时返回同一对象
   - `substeps(dt) -> integer`：`Math.max(1, Math.ceil(dt * WHEEL_MAX_REV * 360 / WHEEL_STEP_DEG - 1e-9))`
 
@@ -161,7 +175,7 @@ test('driverOf picks nearest fan within 3', () => { /* 风扇在 3 格 → 带�
 test('driverOf breaks ties by numeric id', () => {
   // 两台风扇 id 为 p9、p10，到轮心距离相同 → 选 p9
 });
-test('wheelSpeed = clamp(V/5, -1, 1)', () => { /* v=2.5 → 0.5；v=-10 → -1；result.ok=false → 0 */ });
+test('wheelSpeed = clamp(V/5, -1, 1)', () => { /* v=2.5 → 0.5；v=-10 → -1；result.ok=false → 0；v=3.75e-8 → 0 且 anySpinning 为 false */ });
 test('advanceWheels integrates and normalises angle', () => { /* speed 0.5, h 1 → 180；再 h 1.5 → 90（450 归一） */ });
 test('substeps keeps each step under 10 degrees at the cap', () => {
   assert.equal(substeps(0.1), 4); assert.equal(substeps(1 / 60), 1); assert.equal(substeps(1 / 36), 1); assert.equal(substeps(0), 1);
@@ -223,6 +237,14 @@ test('reed next to a chip still closes by a top-level magnet', () => {
   // 用 test/chip-helpers.js 造一个含芯片的电路，顶层再放 电池-干簧管-灯 和一块磁铁；settleCircuit 后灯亮
 });
 test('settle prunes mech entries for deleted wheels', () => {});
+test('fan with one lead removed leaves the wheel still and tick returns the same ws', () => {
+  // 5 节电池 + 风扇 + 转轮；分别删掉风扇接电池正极、负极的导线后 settle；
+  // 两种情况各 tick(ws, 0.1) 20 次：angle 不变；其余状态稳定后 tick 返回同一个 ws 对象
+});
+test('capacitor charges through a reed closed by a magnet and stops when the magnet leaves', () => {
+  // 电池 → 干簧管 → 电阻 → 电容；磁铁在干簧管旁 1 格：settle 后连续 tick，电容电压单调上升；
+  // 把磁铁移到 5 格外再 settle，继续 tick：电容电压不再上升（验证电容瞬态那次 solve 也传了 reeds）
+});
 ```
 
 - [ ] **Step 2: 运行确认失败**：`cd circuit && node --test test/engine-mech.test.js` → FAIL。
@@ -249,7 +271,7 @@ test('settle prunes mech entries for deleted wheels', () => {});
     - `bindMagnet(circuit, mech, id) -> circuit`：磁铁自由且 `stickTarget` 有结果时写入 `wheel/r/ang`，`rot = norm4(round((rot·90 − A) / 90))`，`x, y` = 轮心；否则原样返回
     - `unbindMagnet(circuit, mech, id, x, y) -> circuit`：已绑定时 `wheel = ''`、`r = 2`、`ang = 0`、`rot = norm4(round(pose.deg / 90))`、`x, y` = 给定值；自由磁铁只移动
     - `moveWheel(circuit, id, x, y) -> circuit`：移动转轮，并把绑定在它上面的磁铁 `x, y` 同步为新轮心
-    - `releaseWheel(circuit, mech, id) -> circuit`：绑定在该转轮上的磁铁变成自由磁铁：`x, y = Math.round(pose.x / pose.y)`（再按 `geometry.snap` 夹在板内）、`rot = norm4(round(pose.deg / 90))`、`wheel = ''`
+    - `releaseWheel(circuit, mech, id) -> circuit`：绑定在该转轮上的磁铁变成自由磁铁：`x = clamp(Math.round(pose.x), 0, BOARD.w)`、`y = clamp(Math.round(pose.y), 0, BOARD.h)`（不要用 `geometry.snap`：它夹在离边 3 格以内，会让贴边转轮上的磁铁跳位；`share.js` 允许 0 起的坐标）、`rot = norm4(round(pose.deg / 90))`、`wheel = ''`
   - `editor.js`:
     - 所有 `settle(...)` 调用带上 mech：`commit`（`remapState` 的对象里加 `mech: space.mech`，取回 `st.mech`）、`setMode`、`repair`、`repairChip`、`undo` 传 `space.mech`；`makeSpace`、`restartTask`、`confirmClear`、`loadShared` 用新的 `createMech()`
     - `place`：放下后若类型为 `magnet`，同一次 commit 里再 `bindMagnet`
@@ -277,6 +299,10 @@ test('dragging a bound magnet unbinds on first move and rebinding on drop is one
 test('moving a wheel carries its magnets and never picks up a free magnet', () => {});
 test('deleting a wheel leaves its magnets free at their rounded actual pose; undo restores binding', () => {
   // angle 设 90，磁铁 r=2 ang=0 → 删除后磁铁 x,y = (20,22)，rot = 1（原 rot 0 + 90°）
+});
+test('deleting a wheel at the board edge keeps magnets where they are', () => {
+  // 四边各一次：转轮在 (3,20) 磁铁 ang=180（实际 (1,20)）、(81,20) ang=0、(20,3) ang=270、(20,51) ang=90；
+  // 删除转轮后磁铁 x,y 等于实际位置（如 (1,20)），撤销后恢复绑定
 });
 test('unrelated undo keeps the wheel angle', () => {
   // angle 设 123；加一根导线再撤销 → free.mech.angle[W] === 123
@@ -329,11 +355,16 @@ for (const dt of [1 / 60, 0.1]) for (const dir of ['forward', 'reverse']) {
     // 先断言：settle 后 mech.reed[reed] 不为 true，display 为 0
     // 推进到 |转角累计| ≥ 3600°（按 10 秒 + 半个子步算）
     // 断言 seq 恰为 [0,1,2,3,4,5,6,7,8,9,0]，接通沿 10、断开沿 10
+    // 再断言转向：第一次 tick 后转角相对 0 的有符号位移（取 (-180,180] 内）forward > 0、reverse < 0
   });
 }
+test('more cells spin the wheel faster', () => {
+  // 风扇电池改成 2 节和 5 节各 settle 一次，同样 tick 1 秒：2 节的累计转角 < 5 节的累计转角，且两者都 > 0
+});
 test('stopping and restarting the fan mid-way does not lose or add counts', () => {
   // dt 1/60 和 0.1 各一次：转 3.25 秒 → 删掉风扇的一根导线后 settle(带着 damage/relays/caps/mech) → 空转 2 秒（angle 不变）
   // → 再在一次接通沿刚出现时停一次 → 恢复原电路 settle → 继续到累计 3600°；断言同上
+  // 恢复供电后的第一次 tick 从停下时的转角继续（转角不归零）
 });
 ```
 
@@ -386,7 +417,7 @@ test('bad magnet params are rejected', () => { /* r:3、ang:360、ang:1.5、whee
   - 常数（模块内 export）：`COMPASS_H = 0.5`、`WIRE_K = 7.217`（使无限长南北导线在水平距离 1 格、0.1A 时偏 30°）、`MAGNET_D = 4`、`MAGNET_K = 1`、`POLE = 0.6`、`NEEDLE_TAU = 0.15`
   - `compassTarget(circuit, result, mech, compass) -> number`：指针目标角，度，`0` = 画面上方，顺时针为正，范围 `(-180, 180]`
     - 地磁 `(0, -1)`
-    - 导线（`result.ok` 时才算）：对 `circuit.wires` 每根 `pts = wirePoints(circuit, w)`、`I = result.wires[w.id]?.i ?? 0`（正值沿 `pts` 方向），每段单位向量 `u`：水平分量方向 `(u.y, -u.x)`，大小 `WIRE_K × I × H / ρ² × (sinβ₂ − sinβ₁)`，`ρ² = d⊥² + H²`，`sinβ = t / √(t² + ρ²)`，`t` 为端点相对垂足沿 `u` 的有符号长度
+    - 导线（`result.ok` 时才算）：对 `circuit.wires` 每根 `pts = wirePoints(circuit, w)`、`I = result.wires[w.id]?.i ?? 0`（正值沿 `pts` 方向），每段单位向量 `u`（段长 `< 1e-9` 时跳过这一段：风扇挪到两端点重合时 `wirePoints` 会给出两个相同的点，且这根导线仍有电流）：水平分量方向 `(u.y, -u.x)`，大小 `WIRE_K × I × H / ρ² × (sinβ₂ − sinβ₁)`，`ρ² = d⊥² + H²`，`sinβ = t / √(t² + ρ²)`，`t` 为端点相对垂足沿 `u` 的有符号长度
     - 磁铁（`mechPose` 距离 `≤ MAGNET_D`）：N 极在中心 + `POLE × (cos deg, sin deg)`、S 极在反方向；场 `= MAGNET_K × Σ q·(P − pole)/max(|P − pole|, 0.3)³`，N 取 `+1`、S 取 `−1`（rot 0 时 N 在右，即 +x）
     - 返回 `atan2(bx, −by)` 换算成度
   - `smoothAngle(cur, target, dt) -> number`：沿最短弧靠近，比例 `1 − exp(−dt / NEEDLE_TAU)`，结果归到 `(-180, 180]`
@@ -406,6 +437,10 @@ test('splitting a wire next to the compass and merging it back keeps the target'
   // splitWire 在指南针正旁边；两半电流相同；前后差 < 1e-9；removePart(连接点) 合并后再比较
 });
 test('compass sitting on a wire gives a finite angle', () => {});
+test('zero-length wire segment is skipped', () => {
+  // 用 createEditor：电池接风扇闭合，再 move 风扇使一根导线两端点重合（wirePoints 为两个相同点、result.wires[w].i ≠ 0）；
+  // compassTarget 为有限数；另加一根正常竖导线时，结果与去掉零长导线后的结果相同（误差 1e-9）
+});
 test('magnet within 4 dominates the earth field; beyond 4 it does nothing', () => {
   // 磁铁在指南针东侧 1 格、rot 2（N 朝指南针）→ deg < −60；rot 0（S 朝指南针）→ deg > 60；东侧 5 格 → 0
 });
@@ -462,24 +497,23 @@ test('reed visual follows mech.reed', () => {
 
 ---
 
-### Task 9: 规格面板、命中检测、转速表示例入口（逻辑层）
+### Task 9: 命中检测、转速表示例入口（逻辑层）
+
+（规格面板已在 Task 1 完成。）
 
 **Files:**
-- Modify: `circuit/lib/specs.js`
 - Modify: `circuit/lib/geometry.js`（`hitTest`）
 - Modify: `circuit/lib/editor.js`（`openExample`、确认流程）
-- Test: `circuit/test/specs.test.js`、`circuit/test/geometry.test.js`、`circuit/test/editor-mech.test.js`（追加）
+- Test: `circuit/test/geometry.test.js`、`circuit/test/editor-mech.test.js`（追加）
 
 **Interfaces:**
 - Consumes: Task 2 `mechPose`、Task 5 `tachometerPreset`
 - Produces:
-  - `SPECS.magnet / reed / compass / wheel`：`[['工作', 文案]]`，文案取 spec「元件栏与规格面板」原文；干簧管再加 `['电阻', `接通时 ${formatOhms(PHYS.R_CLOSED)}，断开时不导电`]`，数值用 `PHYS` 常数拼。转轮文案里的「5V」「1 圈」从 `PHYS.WHEEL_V_PER_REV × PHYS.WHEEL_MAX_REV`、`PHYS.WHEEL_MAX_REV` 拼出（Task 5 若降上限，文案自动跟上）
-  - `readingText`：`magnet`、`compass`、`wheel` 返回 `null`
-  - `hitTest(circuit, pt, k = 1, selWire = null, mech = null)`：`PARTS[type].mech` 的元件用 `mechPose` 的 `x, y, deg` 把 `pt` 转到本地坐标再比 `body`（`grow` 到最小触控尺寸）；转轮用圆（半径 `body.x1`）判断；本体命中顺序：先所有非转轮零件，最后转轮
+  - `hitTest(circuit, pt, k = 1, selWire = null, mech = null)`：沿用现有 `const info = partInfo(p, circuit.chips)`，`info.mech` 为真的元件（不要直接读 `PARTS[p.type]`：模块 `type: 'chip'` 没有静态定义）用 `mechPose` 的 `x, y, deg` 把 `pt` 转到本地坐标再比 `body`（`grow` 到最小触控尺寸）；转轮用圆（半径 `body.x1`）判断；本体命中顺序：先所有非转轮零件，最后转轮；端点、导线把手、拨杆、导线的现有优先级不变
   - `editor.js`:
     - `openExample { circuit }`：切到 `free`；自由搭建电路没有零件时直接按 `loadShared` 载入；否则 `{ confirmClear: true, pendingLoad: circuit }`
-    - `confirmClear`：`state.pendingLoad` 存在时按 `loadShared` 载入它并清掉 `pendingLoad`；`cancelClear` 也清掉 `pendingLoad`
-    - `loadShared` 清掉 `pendingLoad`
+    - `confirmClear`：`state.pendingLoad` 存在**且** `state.mode === 'free'` 时按 `loadShared` 载入它并清掉 `pendingLoad`；否则走现有清空/重来，并清掉 `pendingLoad`
+    - 所有关闭或新建确认框的路径都清掉 `pendingLoad`：`cancelClear`、`setMode`、`loadShared`、`askClear`（`askClear` 建立的是普通清空意图，打开时写 `pendingLoad: null`）
 
 - [ ] **Step 1: 写失败测试**
 
@@ -500,12 +534,19 @@ test('openExample loads directly into an empty free board and asks first otherwi
   // 空电路 → 直接载入，history 为空；已有零件 → confirmClear true、电路未变；cancelClear → pendingLoad 清掉；
   // 再 openExample + confirmClear → 电路是示例，history 为空，mode 'free'
 });
+test('a pending example does not leak into a later clear or restart', () => {
+  // 自由搭建已有零件 → openExample（确认框出现）→ setMode task → pendingLoad 不存在；askClear + confirmClear → 只重来小任务；
+  // setMode free → askClear + confirmClear → 自由电路被清空（零件数 0），不是示例
+});
+test('module body is still hit when mech is passed', () => {
+  // 复用 test/chip-shape.test.js 的模块构造；hitTest(c, 模块本体点, 1, null, createMech()) → { kind: 'part', id: 模块 id }
+});
 ```
 
-- [ ] **Step 2: 运行确认失败**：`cd circuit && node --test test/specs.test.js test/geometry.test.js test/editor-mech.test.js` → FAIL。
+- [ ] **Step 2: 运行确认失败**：`cd circuit && node --test test/geometry.test.js test/editor-mech.test.js` → FAIL。
 - [ ] **Step 3: 实现。**
 - [ ] **Step 4: 运行**：`cd circuit && node --test test/` → 全绿。
-- [ ] **Step 5: Commit**：`git commit -m "feat(circuit): 机械元件规格、按姿态命中、转速表示例入口"`
+- [ ] **Step 5: Commit**：`git commit -m "feat(circuit): 按姿态命中、转速表示例入口"`
 
 ---
 
@@ -525,12 +566,13 @@ test('openExample loads directly into an empty free board and asks first otherwi
     - `stepNeedles(state, dt) -> boolean`：对当前工作区每个指南针用 `smoothAngle` 把保存的角度推向 `compassTarget`；任一变化 ≥ 0.05° 返回 true；删掉已不存在的指南针条目
     - `render(dom, state, force = false)`：`force` 为 true 时跳过 `state === last` 的短路
     - 面板：`wheel`、`compass` 不显示「旋转 90°」；转轮面板加 `<button class="btn" data-action="tachometer">打开转速表示例</button>`
+    - `SEL_Y` 加 `wheel: [-96, 96]`（转轮半径 88，默认上下 50 会把元件栏小图、拖动预览、选中框裁掉）；`compass` 若超出 ±50 同样补上
     - 确认框：`state.pendingLoad` 时文字「打开转速表示例？现在的电路会被换掉」，按钮「打开」
   - `app.js`:
     - 所有 `hitTest` 调用传 `activeSpace(state).mech`
-    - 按下零件：`gesture.offset = [pose.x − g[0], pose.y − g[1]]`；绑定磁铁 `gesture.last = null`（第一次移动一定派发 `move`）
+    - 按下零件：`gesture.offset = [pose.x − g[0], pose.y − g[1]]`；绑定磁铁 `gesture.last = null`（第一次移动一定派发 `move`）。同步把 `pointermove` 零件分支的判断改成 `if (!gesture.last || x !== gesture.last[0] || y !== gesture.last[1])`，否则第一次移动访问 `null[0]` 抛 `TypeError`
     - 松手：`hit.kind === 'part'`、`moved`、`gs.dragging` 且零件是磁铁 → `dispatch({ type: 'drop', id, coalesce: true })`；没派发过 `move` 时不派发 `drop`
-    - 面板 `data-action="tachometer"` → `dispatch({ type: 'openExample', circuit: tachometerPreset() })`，载入后 `fitContent()`
+    - 面板 `data-action="tachometer"` → `dispatch({ type: 'openExample', circuit: tachometerPreset() })`；`fitContent()` 只在示例**实际载入**之后调用：`openExample` 直接载入（派发后没有 `pendingLoad`）时立即调用；需要确认时，在 `confirmClear` 派发前记下 `state.pendingLoad` 存在，派发后再调用。`app.js:68–69` 按工作区标识自动调整视野，free → free 不会触发，所以必须显式调用；不要在弹出确认框时调用
     - `frame`：`tick` 之后 `if (stepNeedles(state, dt)) render(dom, state, true)`
 
 - [ ] **Step 1: 写失败测试 `test/view-mech.test.js`**
@@ -543,6 +585,9 @@ test('stepNeedles eases toward the compass target and reports when it moved', ()
 test('panel for a wheel offers the tachometer example and no rotate button', () => {
   // 如果 renderPanel 不便单测，导出纯函数 partPanelHtml(state, space, p) 再测；断言含 data-action="tachometer"、不含 data-action="rotate"
 });
+test('wheel mini box fits the whole disc', () => {
+  // miniBox('wheel') 的 y ≤ -88 且 y + h ≥ 88
+});
 ```
 
 - [ ] **Step 2: 运行确认失败**：`cd circuit && node --test test/view-mech.test.js` → FAIL。
@@ -553,9 +598,10 @@ test('panel for a wheel offers the tachometer example and no rotate button', () 
   2. 电池-干簧管-灯，拖磁铁靠近干簧管 → 灯立刻亮；拖远 2 格以上 → 灭。
   3. 竖导线通电，指南针放旁边 → 指针平滑偏转；电池反接 → 反向偏。
   4. 风扇旁 3 格放转轮 → 出现传动带、转轮转；挪远 → 传动带消失、停转。
-  5. 把磁铁拖到转轮边上 → 粘住跟着转；按住转动中的磁铁拖走 → 从手指处开始拖、松手后自由；撤销一次回到粘住状态。
-  6. 选中转轮 → 「打开转速表示例」→ 确认 → 显示器随转轮每圈加 1。
-  预期：6 项全部符合；控制台无报错。
+  5. 把磁铁拖到转轮边上 → 粘住跟着转；按住转动中的磁铁拖走 → 第一次移动无报错、从手指处开始拖、连续移动跟手、松手后自由；撤销一次回到粘住状态。
+  6. 选中转轮 → 「打开转速表示例」→ 确认 → 画面自动对准示例，显示器随转轮每圈加 1。
+  7. 元件栏的转轮小图、拖动预览、放下后的本体和选中框都完整显示圆盘，卡通、简笔两种画法都检查。
+  预期：7 项全部符合；控制台无报错。
 - [ ] **Step 6: Commit**：`git commit -m "feat(circuit): 机械元件的绘制、拖动和指针动画"`
 
 ---
