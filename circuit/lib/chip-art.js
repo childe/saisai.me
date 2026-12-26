@@ -1,7 +1,9 @@
 // 芯片的画法：本体、图标、「芯片 N」、引脚和编号；只读查看芯片里面的电路。实物、符号两种画法相同。
 import { chipShape, CHIP_ICONS, CHIP_COLORS, chipName, escapeText } from './chip-shape.js';
 import { GRID, wirePoints, terminalPoint } from './geometry.js';
-import { drawPart } from './drawings.js';
+import { drawPart, drawBelt, fanBadge, isSpinning } from './drawings.js';
+import { mechPose } from './pose.js';
+import { driverOf } from './mech.js';
 
 const INK = '#3a2e25';
 const r1 = v => Math.round(v * 10) / 10;
@@ -15,7 +17,7 @@ const nameSize = def => {
   return n > 4 ? ` style="font-size:${Math.max(9, Math.floor(72 / n))}px"` : '';
 };
 
-// output：模块里灯、LED、蜂鸣器的汇总（chip-output.js 的一项），null 表示不画光、声、坏。
+// output：模块里灯、LED、蜂鸣器、小风扇的汇总（chip-output.js 的一项），null 表示不画光、声、转、坏。
 export function drawChip(part, def, style, output = null) {
   void style;
   const rot = part.rot ?? 0;
@@ -57,6 +59,10 @@ export function drawChip(part, def, style, output = null) {
   if (output && output.volume > 0) {
     out += `<g transform="translate(${r1(x0 + w - 18)} ${r1(y0 + 14)})"><path class="waves" d="M24 -26 q8 8 0 16 M32 -32 q12 14 0 28" fill="none" stroke="${INK}" stroke-width="2" opacity="${r1((0.3 + output.volume * 0.7) * 100) / 100}"/></g>`;
   }
+  // 里面有风扇在转：本体右下角外侧一个转着的小风扇。
+  if (output && isSpinning(output.spin)) {
+    out += `<g class="chip-fan" transform="translate(${r1(x0 + w + 8)} ${r1(y0 + h + 8)})">${fanBadge(output.spin)}</g>`;
+  }
   // 里面有零件烧坏：本体左上角外侧一个红点加「!」，不压住引脚线和编号。
   if (output && output.broken.length) {
     const bx = x0 - 8, by = y0 - 8;
@@ -97,13 +103,22 @@ export function chipViewSvg(def, chips, style) {
     pts.forEach(grow);
     lines.push(`<polyline class="wire" points="${pts.map(([x, y]) => `${x * GRID},${y * GRID}`).join(' ')}"/>`);
   }
-  const parts = c.parts.map(p => {
-    const tf = `transform="translate(${p.x * GRID} ${p.y * GRID}) rotate(${p.rot * 90})"`;
+  const draw = p => {
+    // 静态图：转轮按转角 0 画，粘住的磁铁画在轮边上。
+    const pose = mechPose(c, null, p);
+    const tf = `transform="translate(${r1(pose.x * GRID)} ${r1(pose.y * GRID)}) rotate(${pose.deg})"`;
     if (p.type === 'chip') {
       return `<g class="part chip peekable" data-peek="${p.params.ref}" ${tf}>${drawChip(p, chips?.[p.params.ref], style)}</g>`;
     }
     return `<g class="part ${p.type}" ${tf}>${drawPart(p, style, blankVisual())}</g>`;
+  };
+  // 和画布同一层次：转轮、传动带、其他零件。
+  const wheels = c.parts.filter(p => p.type === 'wheel');
+  const belts = wheels.map(p => {
+    const m = driverOf(c, p);
+    return m ? drawBelt([m.x, m.y], [p.x, p.y], style) : '';
   });
+  const parts = [...wheels.map(draw), ...belts, ...c.parts.filter(p => p.type !== 'wheel').map(draw)];
   const labels = def.pins.map((pin, k) => {
     const q = c.parts.find(p => p.id === pin.part);
     if (!q) return '';
