@@ -38,7 +38,8 @@ export const PHYS = Object.freeze({
   WHEEL_V_PER_REV: 5,
   WHEEL_MAX_REV: 1,
   WHEEL_STEP_DEG: 10,
-  WHEEL_V_EPS: 1e-6,
+  // 风扇端电压低于它按 0 算：吸收 GMIN 残余（100 节电池断路约 1.5e-6V）和电容静止时的残余（CAP_REST_A × MOTOR_R = 5e-6V）。
+  WHEEL_V_EPS: 1e-4,
 });
 
 // 元件栏按这个顺序排，同类放一起：电源｜开关｜用电器｜电阻和保护｜电表｜磁和机械。

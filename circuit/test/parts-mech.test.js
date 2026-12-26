@@ -36,5 +36,6 @@ test('mechanical constants', () => {
   assert.equal(PHYS.WHEEL_V_PER_REV, 5);
   assert.equal(PHYS.WHEEL_MAX_REV, 1);
   assert.equal(PHYS.WHEEL_STEP_DEG, 10);
-  assert.equal(PHYS.WHEEL_V_EPS, 1e-6);
+  assert.equal(PHYS.WHEEL_V_EPS, 1e-4);
+  assert.ok(PHYS.WHEEL_V_EPS > 10 * PHYS.CAP_REST_A * PHYS.MOTOR_R);
 });

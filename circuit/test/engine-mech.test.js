@@ -180,3 +180,36 @@ test('capacitor charges through a reed closed by a magnet and stops when the mag
   ws = run(ws, 0.1, 10);
   assert.ok((ws.caps.v.C ?? held) <= held + 1e-9, `${ws.caps.v.C} vs ${held}`);
 });
+
+test('open switch: solver residual voltage does not creep the wheel; tick returns the same workspace', () => {
+  const c = build({
+    parts: {
+      B: ['battery', { cells: 100 }, { x: 10, y: 10 }],
+      M: ['motor', {}, { x: 20, y: 10 }],
+      S: ['switch', { closed: false }, { x: 30, y: 10 }],
+      W: ['wheel', {}, { x: 20, y: 13 }],
+    },
+    wires: [['B.p', 'M.a'], ['M.b', 'S.a'], ['S.b', 'B.n']],
+  });
+  const ws0 = fresh(c);
+  const ws = run(ws0, 1 / 60, 60);
+  assert.equal(ws.mech.angle.W ?? 0, 0);
+  assert.equal(tick(ws, 1 / 60), ws);
+});
+
+test('fan in series with a charged capacitor: wheel stops once caps are at rest', () => {
+  const c = build({
+    parts: {
+      B: ['battery', {}, { x: 10, y: 10 }],
+      M: ['motor', {}, { x: 20, y: 10 }],
+      C: ['capacitor', {}, { x: 30, y: 10 }],
+      W: ['wheel', {}, { x: 20, y: 13 }],
+    },
+    wires: [['B.p', 'M.a'], ['M.b', 'C.a'], ['C.b', 'B.n']],
+  });
+  let ws = run(fresh(c), 0.1, 400);
+  const a = ws.mech.angle.W;
+  ws = run(ws, 0.1, 100);
+  assert.equal(ws.mech.angle.W, a);
+  assert.equal(tick(ws, 0.1), ws);
+});

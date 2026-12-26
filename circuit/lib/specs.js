@@ -109,7 +109,7 @@ const SPECS = {
     ['工作', '平时指向上方（北）；把导线竖着放在它旁边，电流越大偏得越多，电流反向就反着偏；横着放的导线让它偏不起来；磁铁也能让它转'],
   ],
   wheel: () => [
-    ['工作', `放在风扇 ${PHYS.WHEEL_DRIVE_D} 格以内会被带动；风扇 ${trim(PHYS.WHEEL_V_PER_REV * PHYS.WHEEL_MAX_REV)}V 以上（4 节电池直接接风扇）每秒 ${trim(PHYS.WHEEL_MAX_REV)} 圈，电压越低越慢；可以粘磁铁；干簧管放在轮边约 3 格处，就能数圈`],
+    ['工作', `放在风扇 ${PHYS.WHEEL_DRIVE_D} 格以内会被带动；风扇 ${trim(PHYS.WHEEL_V_PER_REV * PHYS.WHEEL_MAX_REV)}V 以上（4 节电池直接接风扇）每秒 ${trim(PHYS.WHEEL_MAX_REV)} 圈，电压越低越慢；可以粘磁铁；磁铁贴在轮缘，干簧管中心离轮心约 3 格，就能数圈`],
   ],
 };
 

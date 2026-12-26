@@ -43,7 +43,8 @@ const SEL_Y = { relay: [-66, 72], dpdt: [-100, 104], display: [-100, 92], wheel:
 const needles = new Map();
 const needleKey = (state, id) => `${state.mode}:${id}`;
 
-// 每帧把指南针指针往目标角推一点；有指针转动了 0.05° 以上返回 true。新出现的指南针直接指向目标。
+// 每帧把指南针指针往目标角推一点，离目标不到 0.05° 时直接停在目标上；有指针角度变了返回 true。新出现的指南针直接指向目标。
+// 每帧都保存平滑结果：单帧变化再小也要累积，不然小电流下指针永远不动、断电后也回不了正。
 export function stepNeedles(state, dt) {
   const space = activeSpace(state);
   const { circuit, result, mech } = space;
@@ -56,8 +57,10 @@ export function stepNeedles(state, dt) {
     const target = compassTarget(circuit, result, mech, p);
     if (!needles.has(k)) { needles.set(k, target); moved = true; continue; }
     const cur = needles.get(k);
-    const next = smoothAngle(cur, target, dt);
-    if (Math.abs(((next - cur + 540) % 360) - 180) >= 0.05) { needles.set(k, next); moved = true; }
+    if (cur === target) continue;
+    let next = smoothAngle(cur, target, dt);
+    if (Math.abs(((target - next + 540) % 360) - 180) < 0.05) next = target;
+    if (next !== cur) { needles.set(k, next); moved = true; }
   }
   for (const k of [...needles.keys()]) if (!keep.has(k)) needles.delete(k);
   return moved;
@@ -161,7 +164,7 @@ const MECH_SEL = {
   magnet: '<rect class="sel" x="-44" y="-24" width="88" height="48" rx="12"/>',
 };
 
-// 画板上的元件：传动带最先画，其次是转轮（粘在上面的磁铁画在它上面），然后是其他元件。
+// 画板上的元件：先画转轮，再画传动带（盖在轮盘上，不被不透明的轮盘挡住），然后是其他元件（风扇、粘在轮上的磁铁压在传动带上）。
 export function partItems(state, space) {
   const { circuit, result, damage, relays, mech } = space;
   const sel = state.selection;
@@ -173,8 +176,7 @@ export function partItems(state, space) {
     if (!m) continue;
     belts.push({ id: `belt-${w.id}`, attrs: { class: 'belt-g' }, html: drawBelt([m.x, m.y], [w.x, w.y], state.style) });
   }
-  const order = [...circuit.parts.filter(p => p.type === 'wheel'), ...circuit.parts.filter(p => p.type !== 'wheel')];
-  return [...belts, ...order.map(p => {
+  const draw = p => {
     const vis = partVisual(p, result.ok ? result.parts[p.id] : undefined, damage, result.ok, relays, mech);
     const selected = sel?.kind === 'part' && sel.id === p.id;
     if (PARTS[p.type]?.mech) {
@@ -210,7 +212,9 @@ export function partItems(state, space) {
       attrs: { 'data-id': p.id, class: `part ${p.type}`, transform: `translate(${p.x * GRID} ${p.y * GRID}) rotate(${p.rot * 90})` },
       html: selBox + art,
     };
-  })];
+  };
+  const wheels = circuit.parts.filter(p => p.type === 'wheel').map(draw);
+  return [...wheels, ...belts, ...circuit.parts.filter(p => p.type !== 'wheel').map(draw)];
 }
 
 function renderToolbar(dom, state, space) {

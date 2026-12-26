@@ -112,3 +112,21 @@ test('pruneMech drops entries of removed wheels and reeds', () => {
   const none = build({ parts: { L: ['lamp'] } });
   assert.deepEqual(pruneMech(dirty, none), { angle: {}, reed: {} });
 });
+
+test('reed at the wheel hub with a radius-2 magnet stays closed through many turns (float tolerance)', () => {
+  const c = build({
+    parts: {
+      W: ['wheel', {}, { x: 13, y: 20 }],
+      R: ['reed', {}, { x: 13, y: 20 }],
+      G: ['magnet', { wheel: 'W', r: 2, ang: 90 }, { x: 13, y: 20 }],
+    },
+  });
+  let m = updateReeds({ angle: { W: 0 }, reed: { R: true } }, c);
+  assert.equal(m.reed.R, true);
+  let a = 0;
+  for (let k = 0; k < 3000; k++) {
+    a = (a + 360 * 0.3 * (1 / 60 / 4)) % 360;
+    m = updateReeds({ ...m, angle: { W: a } }, c);
+    assert.equal(m.reed.R, true, `angle ${a}`);
+  }
+});

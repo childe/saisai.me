@@ -30,6 +30,7 @@ export function reedOnSet(mech) {
 }
 
 // 干簧管通断（带回差）：最近的磁铁 ≤ REED_ON_D 接通；已接通时 > REED_OFF_D 才断开。没变返回同一个对象。
+// 比较带 1e-9 容差：粘住的磁铁位置由三角函数算出，几何上恰好在边界的距离会有浮点抖动。
 export function updateReeds(mech, circuit) {
   const magnets = circuit.parts.filter(p => p.type === 'magnet').map(p => mechPose(circuit, mech, p));
   const reed = {};
@@ -37,7 +38,7 @@ export function updateReeds(mech, circuit) {
     if (p.type !== 'reed') continue;
     let d = Infinity;
     for (const m of magnets) d = Math.min(d, Math.hypot(m.x - p.x, m.y - p.y));
-    if (d <= (mech.reed[p.id] ? PHYS.REED_OFF_D : PHYS.REED_ON_D)) reed[p.id] = true;
+    if (d <= (mech.reed[p.id] ? PHYS.REED_OFF_D : PHYS.REED_ON_D) + 1e-9) reed[p.id] = true;
   }
   if (sameRecord(reed, mech.reed)) return mech;
   return { ...mech, reed };
