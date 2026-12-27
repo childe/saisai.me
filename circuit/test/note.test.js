@@ -22,7 +22,7 @@ test('21 notes: low, middle, high', () => {
   assert.deepEqual(NOTE_ROWS.map(([, r]) => r.length), [7, 7, 7]);
   assert.deepEqual(PARTS.note.params.note.options, NOTES);
   assert.equal(defaultParams('note').note, '1');
-  assert.equal(PART_TYPES.indexOf('note'), PART_TYPES.indexOf('buzzer') + 1);
+  assert.equal(PART_TYPES.at(-1), 'note');
   for (const bad of ['0', '+8', '-0', 1, '']) assert.equal(isValidParam('note', 'note', bad), false);
 });
 

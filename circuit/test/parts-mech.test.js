@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PART_TYPES, PARTS, PHYS, defaultParams, isValidParam } from '../lib/parts.js';
 
 test('mechanical parts are appended to the palette in order', () => {
-  assert.deepEqual(PART_TYPES.slice(-3), ['magnet', 'reed', 'wheel']);
+  assert.deepEqual(PART_TYPES.slice(-4), ['magnet', 'reed', 'wheel', 'note']);
   assert.equal(PARTS.compass, undefined);
   for (const t of ['magnet', 'wheel']) {
     assert.deepEqual(PARTS[t].terms, []);
