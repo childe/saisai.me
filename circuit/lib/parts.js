@@ -44,14 +44,15 @@ export const PHYS = Object.freeze({
   WHEEL_V_EPS: 1e-4,
 });
 
-// 元件栏按这个顺序排，同类放一起：电源｜开关｜用电器｜电阻和保护｜电表｜磁和机械。
+// 元件栏按这个顺序排，同类放一起：电源｜开关｜用电器｜电阻和保护｜电表｜磁和机械｜音符。
 export const PART_TYPES = Object.freeze([
   'battery',
   'switch', 'button', 'spdt', 'dpdt', 'relay',
-  'lamp', 'led', 'motor', 'buzzer', 'note', 'display',
+  'lamp', 'led', 'motor', 'buzzer', 'display',
   'resistor', 'rheostat', 'capacitor', 'fuse',
   'ammeter', 'voltmeter',
   'magnet', 'reed', 'wheel',
+  'note',
 ]);
 
 const two = (t0, t1) => ({ terms: [t0, t1], termPos: { [t0]: [-2, 0], [t1]: [2, 0] } });
