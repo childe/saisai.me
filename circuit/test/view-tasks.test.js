@@ -1,17 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { taskListHtml, taskbarHtml, parseAnswer } from '../lib/taskbar.js';
+import { taskListHtml, taskbarHtml, taskbarCacheKey, parseAnswer } from '../lib/taskbar.js';
 import { createEditor, reduce } from '../lib/editor.js';
 import { TASKS } from '../lib/tasks.js';
+import { chipPanelHtml } from '../view.js';
 
 const T = id => TASKS.find(t => t.id === id);
 const inTask = index => reduce(reduce(createEditor(), { type: 'setMode', mode: 'task' }), { type: 'chooseTask', index });
 const inLevel = id => inTask(TASKS.indexOf(T(id)));
 
-test('taskListHtml groups 48 levels under 7 chapter headings', () => {
+test('taskListHtml groups 60 levels under 9 chapter headings', () => {
   const html = taskListHtml();
-  assert.equal((html.match(/<h3>/g) || []).length, 7);
-  assert.equal((html.match(/data-task=/g) || []).length, 48);
+  assert.equal((html.match(/<h3>/g) || []).length, 9);
+  assert.equal((html.match(/data-task=/g) || []).length, 60);
   assert.ok(html.includes('第 7 章 · 电容与定时'));
   assert.ok(html.includes('第 6 章 · 逻辑与加法器'));
   assert.ok(html.includes('第 5 章 · 单刀双掷开关'));
@@ -122,4 +123,27 @@ test('parseAnswer', () => {
   assert.equal(parseAnswer(' 1.5 '), 1.5);
   assert.equal(parseAnswer('0'), 0);
   for (const bad of ['', 'abc', '-1', '  ', 'Infinity']) assert.equal(parseAnswer(bad), null);
+});
+
+test('guess level: rows of candidates, submit only when all are picked, module opens after passing', () => {
+  let s = inLevel(56);
+  const submitBtn = html => html.match(/<button[^>]*data-task-action="guess"[^>]*>/)?.[0];
+  const panel = () => {
+    const p = s.task.circuit.parts.find(x => x.type === 'chip');
+    return chipPanelHtml(s, p, s.task.circuit.chips[p.params.ref]);
+  };
+  assert.equal((taskbarHtml(s).match(/data-guess-key=/g) || []).length, 12);
+  assert.match(submitBtn(taskbarHtml(s)), /disabled/);
+  assert.match(panel(), /disabled>答对才能打开/);
+  assert.doesNotMatch(panel(), /unpack|collect|rotate|deletePart|chip-title/);
+  const key0 = taskbarCacheKey(s);
+  s.task.variant.forEach((key, slot) => { s = reduce(s, { type: 'guessPick', slot, key }); });
+  assert.notEqual(taskbarCacheKey(s), key0);
+  assert.equal((taskbarHtml(s).match(/aria-pressed="true"/g) || []).length, 3);
+  assert.doesNotMatch(submitBtn(taskbarHtml(s)), /disabled/);
+  s = reduce(s, { type: 'guessSubmit' });
+  assert.ok(taskbarHtml(s).includes('完成啦'));
+  assert.equal(submitBtn(taskbarHtml(s)), undefined);
+  assert.equal((taskbarHtml(s).match(/data-guess-key="[^"]*"[^>]* disabled/g) || []).length, 12);
+  assert.match(panel(), /data-action="peek">看里面/);
 });

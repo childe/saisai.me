@@ -644,11 +644,14 @@ function onTaskClick(e) {
     dispatch({ type: 'chooseTask', index: Number(pick.dataset.task) });
     return;
   }
+  const g = e.target.closest('[data-guess-key]');
+  if (g) { dispatch({ type: 'guessPick', slot: Number(g.dataset.guessSlot), key: g.dataset.guessKey }); return; }
   const b = e.target.closest('[data-task-action]');
   if (!b) return;
   if (b.dataset.taskAction === 'list') dom.tasklist.hidden = false;
   else if (b.dataset.taskAction === 'close') dom.tasklist.hidden = true;
   else if (b.dataset.taskAction === 'next') dispatch({ type: 'nextTask' });
+  else if (b.dataset.taskAction === 'guess') dispatch({ type: 'guessSubmit' });
   else if (b.dataset.taskAction === 'submit') {
     const value = parseAnswer($('#answerInput')?.value);
     if (value !== null) dispatch({ type: 'submitAnswer', value });
