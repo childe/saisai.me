@@ -66,21 +66,21 @@ export const CH9 = [
     },
   }),
   guessTask({
-    id: 61, name: '四只脚', goal: '按钮能让 3 和 4 之间发生什么？猜猜三个模块里面是什么',
+    id: 61, name: '四只脚', goal: '给 1 和 2 通电时，3 和 4 之间会怎么样？',
     how: '灯：电池正极接 3，4 接灯，灯的另一头接负极。按钮：正极接按钮，按钮另一头接 1，2 接负极。按一下、松开，看灯怎么变。',
     palette: { battery: 1, lamp: 1, button: 1 }, star: 'latch',
     modules: {
-      no: relay('通电才接通的继电器', 'no'),
-      nc: relay('通电就断开的继电器', 'nc'),
+      no: relay('通电才接通', 'no'),
+      nc: relay('通电就断开', 'nc'),
       // K 吸合后把 3 的电接回自己的线圈，松开按钮也不放；M 跟着 K 一起动，负责接通 3 和 4。
       latch: {
-        name: '通一下就一直通的继电器', parts: [['K', 'relay', 0, 0], ['M', 'relay', 0, 6]],
+        name: '通一下就一直通', parts: [['K', 'relay', 0, 0], ['M', 'relay', 0, 6]],
         wires: [['K.no', 'K.x', { via: [[2, -3], [-2, -3]] }], ['K.x', 'M.x', { via: [[-4, -1], [-4, 5]] }], ['K.y', 'M.y', { via: [[-3, 1], [-3, 7]] }],
           ['K.com', 'M.com', { via: [[4, 0], [4, 6]] }]],
         pins: ['K.x', 'K.y', 'K.com', 'M.no'],
       },
       always: {
-        name: '3 和 4 一直连着', parts: [['R', 'resistor', 0, -2, { ohms: 47 }], ['a', 'node', -2, 2], ['b', 'node', 2, 2]],
+        name: '一直连着', parts: [['R', 'resistor', 0, -2, { ohms: 47 }], ['a', 'node', -2, 2], ['b', 'node', 2, 2]],
         wires: [['a.o', 'b.o']], pins: ['R.a', 'R.b', 'a.o', 'b.o'],
       },
     },

@@ -51,10 +51,10 @@ function guessHtml(task, t) {
     const on = t.progress.picks[slot] === o.key;
     return `<button class="btn${on ? ' on' : ''}" data-guess-slot="${slot}" data-guess-key="${o.key}" aria-pressed="${on}"${off}>${o.name}</button>`;
   }).join('') + '</div>').join('');
-  if (t.passed) return rows;
+  if (t.passed) return `<div class="guess-rows">${rows}</div>`;
   const ready = t.progress.picks.every(k => k !== null);
-  return `${rows}<div class="task-row"><button class="btn" data-task-action="guess"${ready ? '' : ' disabled'}>我猜好了</button>` +
-    `${ready ? '' : '<span class="accuse-tip">给每个模块选一个答案</span>'}</div>`;
+  return `<div class="guess-rows">${rows}<div class="task-row"><button class="btn" data-task-action="guess"${ready ? '' : ' disabled'}>我猜好了</button>` +
+    `${ready ? '' : '<span class="accuse-tip">给每个模块选一个答案</span>'}</div></div>`;
 }
 
 export function taskbarCacheKey(state) {

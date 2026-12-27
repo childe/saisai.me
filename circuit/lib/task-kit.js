@@ -261,7 +261,7 @@ export function guessTask({ id, name, goal, how, palette, modules, star }) {
     id, chapter: 9, name, goal, how, palette, variants, star, modules: defs, lockPreset: true,
     defaults: { battery: { cells: 2 } }, locked: { battery: ['cells'] },
     guess: { labels: GUESS_LABELS, options: keys.map(key => ({ key, name: modules[key].name })) },
-    preset: v => v.reduce((c, key, i) => addPresetChip(c, defs[key].def(GUESS_LABELS[i]), 14 + i * 14, 8), createCircuit()),
+    preset: v => v.reduce((c, key, i) => addPresetChip(c, defs[key].def(GUESS_LABELS[i]), 12 + i * 10, 8), createCircuit()),
     initProgress: () => ({ picks: GUESS_LABELS.map(() => null), solved: false, wrong: null }),
     check: progress => result(progress.solved, progress, progress.wrong ? `有 ${progress.wrong} 个猜错了。换了一组模块，再来一次` : null),
   };
