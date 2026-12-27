@@ -220,3 +220,49 @@ export function relayMatters(circuits, broken, output) {
 
 // 显示器读数（0–15）；没有这个元件返回 null。
 export const displayValue = (result, broken, id) => result?.parts?.[id]?.value ?? null;
+
+// 模块定义：里面的电路写法和 presetCircuit 一样；pins 写 '名字.端点'，两个引脚一左一右，四个引脚左右各两个。
+export function chipDef(id, name, parts, wires, pins) {
+  const c = presetCircuit(parts, wires);
+  const names = parts.map(p => p[0]);
+  const strip = ({ preset, ...rest }) => rest;
+  return {
+    id, n: 0, icon: 6, color: 0, name,
+    pins: pins.map((e, i) => {
+      const [part, term] = e.split('.');
+      return { part: c.parts[names.indexOf(part)].id, term, side: i < pins.length / 2 ? 'l' : 'r' };
+    }),
+    circuit: { nextId: c.nextId, parts: c.parts.map(strip), wires: c.wires.map(strip) },
+  };
+}
+
+// 在预置电路里放一个模块，标 preset。
+export function addPresetChip(circuit, def, x, y) {
+  const part = { id: `p${circuit.nextId}`, type: 'chip', x, y, rot: 0, params: { ref: def.id }, preset: true };
+  return {
+    ...circuit, rev: circuit.rev + 1, topoRev: circuit.topoRev + 1, nextId: circuit.nextId + 1,
+    parts: [...circuit.parts, part], chips: { ...circuit.chips, [def.id]: def },
+  };
+}
+
+const GUESS_LABELS = ['A', 'B', 'C'];
+
+// 猜模块：每个变体从候选里取三种排成一列，主角 star 一定在里面；全部选对才过关。
+// 选候选、提交由编辑器处理：编辑器写 picks，提交后写 solved，或者换一题并写 wrong（错了几个）。
+export function guessTask({ id, name, goal, how, palette, modules, star }) {
+  const keys = Object.keys(modules);
+  const variants = keys.flatMap(a => keys.flatMap(b => keys.map(c => [a, b, c])))
+    .filter(v => new Set(v).size === 3 && v.includes(star));
+  const defs = Object.fromEntries(keys.map(k => {
+    const { name: label, parts, wires, pins } = modules[k];
+    return [k, { name: label, pins, def: slot => chipDef(`guess${slot}`, slot, parts, wires, pins) }];
+  }));
+  return {
+    id, chapter: 9, name, goal, how, palette, variants, star, modules: defs, lockPreset: true,
+    defaults: { battery: { cells: 2 } }, locked: { battery: ['cells'] },
+    guess: { labels: GUESS_LABELS, options: keys.map(key => ({ key, name: modules[key].name })) },
+    preset: v => v.reduce((c, key, i) => addPresetChip(c, defs[key].def(GUESS_LABELS[i]), 12 + i * 10, 8), createCircuit()),
+    initProgress: () => ({ picks: GUESS_LABELS.map(() => null), solved: false, wrong: null }),
+    check: progress => result(progress.solved, progress, progress.wrong ? `有 ${progress.wrong} 个猜错了。换了一组模块，再来一次` : null),
+  };
+}

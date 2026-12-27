@@ -9,6 +9,7 @@ import { TASKS } from '../lib/tasks.js';
 import { counterPreset } from '../lib/tasks/counter-preset.js';
 import { count3Preset } from '../lib/tasks/count3-preset.js';
 import { togglePreset } from '../lib/tasks/toggle-preset.js';
+import { expand } from '../lib/chips.js';
 import { build } from './helpers.js';
 
 const dense = (n, rows, b) => {
@@ -48,7 +49,7 @@ const presets = () => [
 ];
 
 test('presets match dense', () => {
-  for (const [label, c] of presets()) same(c, new Set(), {}, label);
+  for (const [label, c] of presets()) same(expand(c), new Set(), {}, label);
 });
 
 test('presets match dense under random relay states', () => {

@@ -104,7 +104,8 @@ const lockedPart = (task, c, id) => !!task?.lockPreset && !!c.parts.find(p => p.
 const lockedWire = (task, c, id) => !!task?.lockPreset && !!c.wires.find(w => w.id === id)?.preset;
 
 // 换个变体重开本关；history 清空，不能撤销回旧题（否则可以排除法过关）。
-function restartTask(state, space, task) {
+// patch：换题后要留在 progress 里的东西（猜模块的「错了几个」）。
+function restartTask(state, space, task, patch = {}) {
   const c = space.circuit;
   const variants = variantsOf(task);
   const variantIndex = pickVariant(variants.length, space.variantIndex);
@@ -113,9 +114,9 @@ function restartTask(state, space, task) {
   const fresh = { ...base, rev: c.rev + 1, topoRev: c.topoRev + 1, nextId: Math.max(base.nextId, c.nextId) };
   const next = {
     ...space, ...settle(fresh, createDamage(), createRelays(), undefined, createMech()), history: [],
-    variantIndex, variant, progress: task.initProgress(), passed: false, hint: null,
+    variantIndex, variant, progress: { ...task.initProgress(), ...patch }, passed: false, hint: null,
   };
-  return withSpace(state, next, { confirmClear: false, pendingLoad: null, selection: null });
+  return withSpace(state, next, { confirmClear: false, pendingLoad: null, selection: null, peek: [] });
 }
 
 // 松开电路里所有按住的按钮（只换 parts 数组，没有按住的就原样返回）
@@ -303,11 +304,25 @@ export function reduce(state, action) {
       const next = restartTask(state, space, task);
       return { ...next, task: { ...next.task, hint: WRONG_HINT } };
     }
+    case 'guessPick': {
+      const { slot, key } = action;
+      if (!task?.guess || space.passed) return state;
+      if (!Number.isInteger(slot) || slot < 0 || slot >= task.guess.labels.length) return state;
+      if (!task.guess.options.some(o => o.key === key) || space.progress.picks[slot] === key) return state;
+      const picks = space.progress.picks.map((k, i) => (i === slot ? key : k));
+      return withSpace(state, { ...space, progress: { ...space.progress, picks, wrong: null } });
+    }
+    case 'guessSubmit': {
+      if (!task?.guess || space.passed || space.progress.picks.some(k => k === null)) return state;
+      const wrong = space.progress.picks.filter((k, i) => k !== space.variant[i]).length;
+      if (wrong) return restartTask(state, space, task, { wrong });
+      return withSpace(state, { ...space, progress: { ...space.progress, solved: true } });
+    }
     case 'chooseTask': {
       if (!Number.isInteger(action.index) || action.index < 0 || action.index >= TASKS.length) return state;
       // 重选当前这关等于换一道题，排除现在这个变体。
       const prev = action.index === state.task.index ? state.task.variantIndex : -1;
-      return { ...state, task: makeTaskSpace(action.index, prev), selection: state.mode === 'task' ? null : state.selection };
+      return { ...state, task: makeTaskSpace(action.index, prev), selection: state.mode === 'task' ? null : state.selection, peek: state.mode === 'task' ? [] : state.peek };
     }
     case 'nextTask': {
       if (state.task.index >= TASKS.length - 1) return state;
@@ -393,6 +408,7 @@ export function reduce(state, action) {
     }
     case 'peekChip':
       if (!c.chips || !Object.hasOwn(c.chips, action.ref)) return state;
+      if (task?.guess && !space.passed) return state; // 猜出来之前不许打开
       return { ...state, peek: [...state.peek, action.ref] };
     case 'peekBack':
       if (!state.peek.length) return state;

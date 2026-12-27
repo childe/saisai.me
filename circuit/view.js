@@ -253,6 +253,14 @@ function renderPalette(dom, state, space) {
 // 选中芯片时的面板。
 // brokenCount：模块里烧坏的零件数，大于 0 时给「换新」。
 export function chipPanelHtml(state, p, def, brokenCount = 0) {
+  const repair = brokenCount > 0
+    ? `<p class="chip-broken">里面坏了 ${brokenCount} 个零件</p><div class="row"><button class="btn on" data-action="repairChip">换新</button></div>` : '';
+  // 关卡里的模块是题目：只能看，不能改；猜出来之前也不能看。
+  if (state.mode === 'task') {
+    const shut = !!TASKS[state.task.index].guess && !state.task.passed;
+    return `<h2>模块 ${escapeText(chipName(def))}</h2>` +
+      `<div class="row"><button class="btn" data-action="peek"${shut ? ' disabled' : ''}>${shut ? '答对才能打开' : '看里面'}</button></div>${repair}`;
+  }
   const inLib = visibleChips(state.library).some(d => d.id === p.params.ref);
   // 标题就是名字输入框：点一下直接改，回车或点别处就改好。
   let html = def
@@ -263,10 +271,7 @@ export function chipPanelHtml(state, p, def, brokenCount = 0) {
     html += '<div class="row"><button class="btn" data-action="peek">看里面</button><button class="btn" data-action="unpack">拆开</button></div>';
     if (!inLib) html += '<div class="row"><button class="btn" data-action="collect">收进我的模块</button></div>';
   }
-  if (brokenCount > 0) {
-    html += `<p class="chip-broken">里面坏了 ${brokenCount} 个零件</p><div class="row"><button class="btn on" data-action="repairChip">换新</button></div>`;
-  }
-  return html + '<div class="row"><button class="btn" data-action="rotate">旋转 90°</button><button class="btn danger" data-action="deletePart">删除</button></div>';
+  return html + repair + '<div class="row"><button class="btn" data-action="rotate">旋转 90°</button><button class="btn danger" data-action="deletePart">删除</button></div>';
 }
 
 // 打包前选图标、颜色的小面板。
@@ -355,7 +360,7 @@ function renderPanel(dom, state, space) {
     if (p?.type === 'chip') {
       const def = circuit.chips?.[p.params.ref];
       const brokenCount = chipOutputs(circuit, space.result, damage).get(p.id)?.broken.length ?? 0;
-      key = JSON.stringify(['chip', p.id, p.params.ref, def?.name ?? '', visibleChips(state.library).some(d => d.id === p.params.ref), brokenCount]);
+      key = JSON.stringify(['chip', p.id, p.params.ref, def?.name ?? '', visibleChips(state.library).some(d => d.id === p.params.ref), brokenCount, state.mode, state.mode === 'task' && state.task.passed]);
       if (key !== panelKey) html = chipPanelHtml(state, p, def, brokenCount);
     } else if (p?.type === 'node') {
       key = JSON.stringify(['node', p.id, state.mode, lockedItem(p)]);

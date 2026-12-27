@@ -339,6 +339,10 @@ body.fullscreen :is(.topbar, #taskbar, #palette) { display: none; }
 .task-row { display: flex; align-items: center; gap: 12px; }
 .task-title { flex: 1; font-size: 1.1rem; font-weight: bold; }
 .task-how { font-size: 1rem; color: #4a3f33; line-height: 1.5; }
+.guess-rows { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+.guess-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.guess-row .btn { padding-left: 10px; padding-right: 10px; }
+.guess-row b { width: 1.4em; font-size: 1.1rem; text-align: center; }
 .hint { font-size: 1rem; color: #6a5a48; }
 .passed {
   display: flex;
