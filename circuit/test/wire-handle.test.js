@@ -56,6 +56,36 @@ test('a node has no body to grab', () => {
   assert.equal(hitTest(c, [20.9, 15]), null);
 });
 
+// 连接点 N 在 (20,15)，自己往左接一根线；右边 1 格有一根不相干的竖线 w2。
+const nodeBesideWire = () => {
+  const c = build({ parts: { N: ['node'], L: ['node'], A: ['node'], B: ['node'] }, wires: [['L.o', 'N.o'], ['A.o', 'B.o']] });
+  [[20, 15], [10, 15], [21, 5], [21, 25]].forEach(([x, y], i) => Object.assign(c.parts[i], { x, y }));
+  return c;
+};
+const N = { kind: 'terminal', part: 'N', term: 'o' };
+
+test('zoomed out: a closer unrelated wire wins over the enlarged terminal area', () => {
+  const c = nodeBesideWire();
+  for (const px of [8, 12, 16, 22, 25]) {
+    const k = px / 40;
+    assert.deepEqual(hitTest(c, [21, 15], k), { kind: 'wire', id: 'w2' }, `${px}px`);
+    assert.deepEqual(hitTest(c, [20.8, 15], k), { kind: 'wire', id: 'w2' }, `${px}px`);
+  }
+});
+
+test('zoomed out: the dot, its own wire and empty space around it still hit the terminal', () => {
+  const c = nodeBesideWire();
+  const k = 16 / 40; // 触控半径 1.375 格
+  assert.deepEqual(hitTest(c, [20.5, 15], k), N);
+  assert.deepEqual(hitTest(c, [19, 15], k), N);
+  assert.deepEqual(hitTest(c, [20, 16.2], k), N);
+});
+
+test('zoomed out: the selected wire beside a terminal keeps its handle', () => {
+  const c = nodeBesideWire();
+  assert.deepEqual(hitTest(c, [21, 15], 0.4, 'w2'), { kind: 'handle', wire: 'w2', seg: 0 });
+});
+
 test('dragSegment keeps a half-grid segment in place when moved only along it (all rotations)', () => {
   // 自连导线的 U 形底边在半格上（SELF_WIRE_OFFSET=1.5）；沿线段方向拖动不应跳到整格
   const down = [[4, 8], [4, 9.5], [8, 9.5], [8, 8]]; // rot 0：底边水平 y=9.5
