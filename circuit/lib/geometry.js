@@ -134,6 +134,22 @@ function hitMech(circuit, mech, p, info, pt, k) {
   return x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
 }
 
+// 离 pt 比 maxD 更近、又没接在端点 end 上的导线；没有则返回 null。
+function nearerWire(circuit, pt, maxD, end) {
+  const joins = e => e.part === end.part && e.term === end.term;
+  let id = null, bestD = maxD;
+  for (const w of [...circuit.wires].reverse()) {
+    if (joins(w.a) || joins(w.b)) continue;
+    const pts = wirePoints(circuit, w);
+    if (!pts) continue;
+    for (let i = 1; i < pts.length; i++) {
+      const d = distToSegment(pt, pts[i - 1], pts[i]);
+      if (d <= WIRE_HIT && d < bestD) { id = w.id; bestD = d; }
+    }
+  }
+  return id;
+}
+
 // mech：机械状态，粘在转轮上的磁铁和转轮按实际姿态命中。本体命中时转轮排在所有元件之后。
 export function hitTest(circuit, pt, k = 1, selWire = null, mech = null) {
   const { termR, lever, body } = touchAreas(k);
@@ -146,9 +162,13 @@ export function hitTest(circuit, pt, k = 1, selWire = null, mech = null) {
       if (d <= termR && d < bestD) { best = { kind: 'terminal', part: p.id, term }; bestD = d; }
     }
   }
-  if (best) return best;
+  // 缩小画面时端点触控区会撑大到盖住旁边的导线：在撑大的那一圈里，离别的导线更近就算点中导线。
+  const wire = best && bestD > TERM_R ? nearerWire(circuit, pt, bestD, best) : null;
+  if (best && !wire) return best;
+  best = null;
+  bestD = Infinity;
   // 选中导线的线段把手：每段中点一个。
-  const sw = selWire && circuit.wires.find(w => w.id === selWire);
+  const sw = selWire && (!wire || wire === selWire) && circuit.wires.find(w => w.id === selWire);
   const spts = sw && wirePoints(circuit, sw);
   if (spts) {
     for (let i = 0; i + 1 < spts.length; i++) {
@@ -158,6 +178,7 @@ export function hitTest(circuit, pt, k = 1, selWire = null, mech = null) {
     }
     if (best) return best;
   }
+  if (wire) return { kind: 'wire', id: wire };
   for (const p of parts) {
     const def = partInfo(p, circuit.chips);
     if (!def.lever) continue;
