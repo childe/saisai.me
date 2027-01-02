@@ -123,89 +123,125 @@ export function joinRoute(pts1, pts2) {
   return simplifyRoute([...pts1, ...pts2.slice(1)]).slice(1, -1);
 }
 
+// 点到矩形的距离，在矩形里为 0。
+const rectGap = ([x, y], r) => Math.hypot(Math.max(r.x0 - x, 0, x - r.x1), Math.max(r.y0 - y, 0, y - r.y1));
+const inRect = (q, r) => rectGap(q, r) === 0;
+
+// pt 离元件本体多远（在本体上为 0）；超出触控区返回 Infinity。
 // 机械元件按实际姿态（mechPose）把 pt 转到本地坐标；转轮是圆。
-function hitMech(circuit, mech, p, info, pt, k) {
-  const pose = mechPose(circuit, mech, p);
-  const dx = pt[0] - pose.x, dy = pt[1] - pose.y;
-  const b = grow(info.body, k);
-  if (p.type === 'wheel') return Math.hypot(dx, dy) <= Math.max(info.body.x1, b.x1);
-  const th = pose.deg * Math.PI / 180;
-  const x = dx * Math.cos(th) + dy * Math.sin(th), y = -dx * Math.sin(th) + dy * Math.cos(th);
-  return x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
-}
-
-// 离 pt 比 maxD 更近、又没接在端点 end 上的导线；没有则返回 null。
-function nearerWire(circuit, pt, maxD, end) {
-  const joins = e => e.part === end.part && e.term === end.term;
-  let id = null, bestD = maxD;
-  for (const w of [...circuit.wires].reverse()) {
-    if (joins(w.a) || joins(w.b)) continue;
-    const pts = wirePoints(circuit, w);
-    if (!pts) continue;
-    for (let i = 1; i < pts.length; i++) {
-      const d = distToSegment(pt, pts[i - 1], pts[i]);
-      if (d <= WIRE_HIT && d < bestD) { id = w.id; bestD = d; }
+function bodyGap(circuit, mech, p, pt, k) {
+  const info = partInfo(p, circuit.chips);
+  const exact = info.body ?? BODY_RECT;
+  const area = info.body ? grow(info.body, k) : touchAreas(k).body;
+  let q;
+  if (info.mech) {
+    const pose = mechPose(circuit, mech, p);
+    const dx = pt[0] - pose.x, dy = pt[1] - pose.y;
+    if (p.type === 'wheel') {
+      const d = Math.hypot(dx, dy);
+      return d <= area.x1 ? Math.max(0, d - exact.x1) : Infinity;
     }
-  }
-  return id;
+    const th = pose.deg * Math.PI / 180;
+    q = [dx * Math.cos(th) + dy * Math.sin(th), -dx * Math.sin(th) + dy * Math.cos(th)];
+  } else q = toLocal(p, pt);
+  return inRect(q, area) ? rectGap(q, exact) : Infinity;
 }
 
-// mech：机械状态，粘在转轮上的磁铁和转轮按实际姿态命中。本体命中时转轮排在所有元件之后。
-export function hitTest(circuit, pt, k = 1, selWire = null, mech = null) {
-  const { termR, lever, body } = touchAreas(k);
-  const parts = [...circuit.parts].reverse();
-  let best = null, bestD = Infinity;
+// pt 离拨片多远；没有拨片或超出触控区返回 Infinity。
+function leverGap(circuit, p, pt, k) {
+  const info = partInfo(p, circuit.chips);
+  if (!info.lever) return Infinity;
+  const q = toLocal(p, pt);
+  const area = info.leverRect ? grow(info.leverRect, k) : touchAreas(k).lever;
+  return inRect(q, area) ? rectGap(q, info.leverRect ?? LEVER_RECT) : Infinity;
+}
+
+function nearestTerminal(circuit, parts, pt, maxD) {
+  let hit = null, d = Infinity;
   for (const p of parts) {
     for (const term of partInfo(p, circuit.chips).terms) {
       const [tx, ty] = terminalPoint(p, term, circuit.chips);
-      const d = Math.hypot(pt[0] - tx, pt[1] - ty);
-      if (d <= termR && d < bestD) { best = { kind: 'terminal', part: p.id, term }; bestD = d; }
+      const dt = Math.hypot(pt[0] - tx, pt[1] - ty);
+      if (dt <= maxD && dt < d) { hit = { kind: 'terminal', part: p.id, term }; d = dt; }
     }
   }
-  // 缩小画面时端点触控区会撑大到盖住旁边的导线：在撑大的那一圈里，离别的导线更近就算点中导线。
-  const wire = best && bestD > TERM_R ? nearerWire(circuit, pt, bestD, best) : null;
-  if (best && !wire) return best;
-  best = null;
-  bestD = Infinity;
-  // 选中导线的线段把手：每段中点一个。
-  const sw = selWire && (!wire || wire === selWire) && circuit.wires.find(w => w.id === selWire);
-  const spts = sw && wirePoints(circuit, sw);
-  if (spts) {
-    for (let i = 0; i + 1 < spts.length; i++) {
-      const mx = (spts[i][0] + spts[i + 1][0]) / 2, my = (spts[i][1] + spts[i + 1][1]) / 2;
-      const d = Math.hypot(pt[0] - mx, pt[1] - my);
-      if (d <= termR && d < bestD) { best = { kind: 'handle', wire: selWire, seg: i }; bestD = d; }
-    }
-    if (best) return best;
+  return { hit, d };
+}
+
+// 选中导线的线段把手：每段中点一个。
+function nearestHandle(circuit, selWire, pt, maxD) {
+  const w = selWire && circuit.wires.find(x => x.id === selWire);
+  const pts = (w && wirePoints(circuit, w)) || [];
+  let hit = null, d = Infinity;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2;
+    const dh = Math.hypot(pt[0] - mx, pt[1] - my);
+    if (dh <= maxD && dh < d) { hit = { kind: 'handle', wire: selWire, seg: i }; d = dh; }
   }
-  if (wire) return { kind: 'wire', id: wire };
-  for (const p of parts) {
-    const def = partInfo(p, circuit.chips);
-    if (!def.lever) continue;
-    const r = def.leverRect ? grow(def.leverRect, k) : lever;
-    const [x, y] = toLocal(p, pt);
-    if (x >= r.x0 && x <= r.x1 && y >= r.y0 && y < r.y1) return { kind: 'lever', id: p.id };
-  }
-  const bodyHit = p => {
-    const info = partInfo(p, circuit.chips);
-    if (info.mech) return hitMech(circuit, mech, p, info, pt, k);
-    const b = info.body ? grow(info.body, k) : body;
-    const [x, y] = toLocal(p, pt);
-    return x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
-  };
-  for (const p of parts) {
-    if (p.type === 'node' || p.type === 'wheel') continue; // 连接点没有本体，只有端点；转轮最后判
-    if (bodyHit(p)) return { kind: 'part', id: p.id };
-  }
-  for (const p of parts) if (p.type === 'wheel' && bodyHit(p)) return { kind: 'part', id: p.id };
+  return { hit, d };
+}
+
+// 最近的导线。接在端点 end 上的不算：端点旁边自己的导线让给端点，方便从端点拉线。
+function nearestWire(circuit, pt, end) {
+  const joins = e => end && e.part === end.part && e.term === end.term;
+  let hit = null, d = Infinity;
   for (const w of [...circuit.wires].reverse()) {
-    const pts = wirePoints(circuit, w);
-    if (!pts) continue;
+    if (joins(w.a) || joins(w.b)) continue;
+    const pts = wirePoints(circuit, w) ?? [];
     for (let i = 1; i < pts.length; i++) {
-      if (distToSegment(pt, pts[i - 1], pts[i]) <= WIRE_HIT) return { kind: 'wire', id: w.id };
+      const dw = distToSegment(pt, pts[i - 1], pts[i]);
+      if (dw <= WIRE_HIT && dw < d) { hit = { kind: 'wire', id: w.id }; d = dw; }
     }
   }
-  return null;
+  return { hit, d };
+}
+
+// 拨片撑大后可以占自己本体的这么宽一圈（双刀双掷的拨片画在本体中间）。
+const LEVER_OVER_BODY = 0.3;
+
+// 触控区会随画面缩小而撑大、互相重叠，所以分两步：先看点在哪个图形上；都没点中，再在撑大的范围里选最近的。
+// mech：机械状态，粘在转轮上的磁铁和转轮按实际姿态命中。本体命中时转轮排在所有元件之后。
+export function hitTest(circuit, pt, k = 1, selWire = null, mech = null) {
+  const { termR } = touchAreas(k);
+  const parts = [...circuit.parts].reverse();
+  // 连接点没有本体，只有端点；转轮最后判。
+  const bodies = [...parts.filter(p => p.type !== 'node' && p.type !== 'wheel'), ...parts.filter(p => p.type === 'wheel')];
+  const term = nearestTerminal(circuit, parts, pt, termR);
+  const handle = nearestHandle(circuit, selWire, pt, termR);
+
+  if (term.d <= TERM_R) return term.hit;
+  if (handle.d <= TERM_R) return handle.hit;
+  const levers = parts.map(p => ({ hit: { kind: 'lever', id: p.id }, d: leverGap(circuit, p, pt, k) }));
+  const onLever = levers.find(l => l.d === 0);
+  if (onLever) return onLever.hit;
+  const boxes = bodies.map(p => ({ hit: { kind: 'part', id: p.id }, d: bodyGap(circuit, mech, p, pt, k) }));
+  const onBody = boxes.find(b => b.d === 0);
+  if (onBody) {
+    const own = levers.find(l => l.hit.id === onBody.hit.id);
+    return own.d <= LEVER_OVER_BODY ? own.hit : onBody.hit;
+  }
+
+  const wire = nearestWire(circuit, pt, term.hit);
+  // 选中的导线上，把手撑大的范围优先于导线本身。
+  const line = wire.hit?.id === selWire && handle.hit ? handle : wire;
+  // 端点、把手、导线量到中心，减去 TERM_R 后才能和量到边缘的拨片、本体比。
+  const near = [
+    { hit: term.hit, d: term.d - TERM_R },
+    { hit: line.hit, d: wire.d - TERM_R },
+    { hit: handle.hit, d: handle.d - TERM_R },
+    ...levers, ...boxes,
+  ];
+  let best = null, bestD = Infinity;
+  for (const c of near) if (c.hit && c.d < bestD) { best = c.hit; bestD = c.d; }
+  return best;
+}
+
+// 拉线松手时的落点：端点撑大的触控区压过元件本体，松手时偏一点也能接上。
+export function dropHit(circuit, pt, k = 1, mech = null) {
+  const term = nearestTerminal(circuit, [...circuit.parts].reverse(), pt, touchAreas(k).termR);
+  if (!term.hit) return hitTest(circuit, pt, k, null, mech);
+  const wire = term.d > TERM_R ? nearestWire(circuit, pt, term.hit) : { hit: null };
+  return wire.hit && wire.d < term.d ? wire.hit : term.hit;
 }
 
 export function wireRoute(p1, p2) {

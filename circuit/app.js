@@ -1,7 +1,7 @@
 // 入口：指针事件 → action，state → render。
 import { createEditor, reduce, activeSpace } from './lib/editor.js';
 import {
-  hitTest, terminalPoint, snap, GRID, wirePoints, nearestOnRoute, startTrace, stepTrace, tracePath, dragSegment,
+  hitTest, dropHit, terminalPoint, snap, GRID, wirePoints, nearestOnRoute, startTrace, stepTrace, tracePath, dragSegment,
 } from './lib/geometry.js';
 import { render, miniArt, miniBox, buzzerVolumes } from './view.js';
 import { mechPose, boundWheel } from './lib/pose.js';
@@ -189,7 +189,7 @@ const sameEnd = (a, b) => a.part !== undefined && a.part === b.part && a.term ==
 
 // 拉线的落点：别的端点、另一根导线上的点，或者只是手指位置（end 为 null）。
 function dropTarget(g, from) {
-  const target = hitTest(circuit(), g, scale(), null, mech());
+  const target = dropHit(circuit(), g, scale(), mech());
   if (target?.kind === 'terminal' && !sameEnd(from, target)) {
     const pt = terminalPoint(partById(target.part), target.term, circuit().chips);
     return {
